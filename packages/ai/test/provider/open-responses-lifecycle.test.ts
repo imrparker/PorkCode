@@ -153,6 +153,67 @@ describe("Open Responses basic-item lifecycles", () => {
     }),
   )
 
+  it.effect("streams raw reasoning_text deltas and reconciles the terminal item once", () =>
+    Effect.gen(function* () {
+      // vLLM and LM Studio's Responses surface stream raw reasoning this way: the part events
+      // are informational, the deltas carry the thought, and the terminal item repeats it.
+      const events = yield* collect(
+        {
+          type: "response.output_item.added",
+          output_index: 0,
+          item: { type: "reasoning", id: "rs_1", summary: [], content: null, encrypted_content: null },
+        },
+        {
+          type: "response.content_part.added",
+          output_index: 0,
+          item_id: "rs_1",
+          content_index: 0,
+          part: { type: "reasoning_text", text: "" },
+        },
+        { type: "response.reasoning_text.delta", output_index: 0, item_id: "rs_1", content_index: 0, delta: "Let" },
+        { type: "response.reasoning_text.delta", output_index: 0, item_id: "rs_1", content_index: 0, delta: " me calculate" },
+        { type: "response.reasoning_text.delta", output_index: 0, item_id: "rs_1", content_index: 0, delta: " it out" },
+        {
+          type: "response.reasoning_text.done",
+          output_index: 0,
+          item_id: "rs_1",
+          content_index: 0,
+          text: "Let me calculate it out",
+        },
+        { type: "response.content_part.done", output_index: 0, item_id: "rs_1", content_index: 0 },
+        {
+          type: "response.output_item.done",
+          output_index: 0,
+          item: {
+            type: "reasoning",
+            id: "rs_1",
+            summary: [],
+            content: [{ type: "reasoning_text", text: "Let me calculate it out" }],
+            encrypted_content: null,
+          },
+        },
+        completed,
+      )
+
+      expect(events.filter((event) => event.type.startsWith("reasoning-"))).toEqual([
+        {
+          type: "reasoning-start",
+          id: "rs_1:0",
+          providerMetadata: { "openai-compatible": { itemId: "rs_1", reasoningEncryptedContent: null } },
+        },
+        { type: "reasoning-delta", id: "rs_1:0", text: "Let" },
+        { type: "reasoning-delta", id: "rs_1:0", text: " me calculate" },
+        { type: "reasoning-delta", id: "rs_1:0", text: " it out" },
+        {
+          type: "reasoning-end",
+          id: "rs_1:0",
+          text: "Let me calculate it out",
+          providerMetadata: { "openai-compatible": { itemId: "rs_1", reasoningEncryptedContent: null } },
+        },
+      ])
+    }),
+  )
+
   it.effect("forgets never-streamed messages at implicit boundaries and preserves refusal phases", () =>
     Effect.gen(function* () {
       const events = yield* collect(
