@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test"
 import { createRoot } from "solid-js"
+import { dict as enDict } from "@/runtime/i18n/en"
 
 // Live-hook coverage for the PorkAgent balance badge. The unit suite resolves solid-js to its
 // server build, where createEffect never runs, so the effect-driven fetch lives here (the
@@ -18,8 +19,16 @@ mock.module("@/providers/catalog/providers", () => ({
   }),
 }))
 
+// Resolve the real en.ts templates and substitute {{vars}} the way the app's translator does,
+// so the badge copy - including the reset suffix - can be asserted.
 mock.module("@/runtime/i18n/language", () => ({
-  useLanguage: () => ({ t: (key: string) => key }),
+  useLanguage: () => ({
+    t: (key: string, vars?: Record<string, string | number | boolean>) => {
+      const template = (enDict as Record<string, string>)[key]
+
+      return template.replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(vars?.[name] ?? ""))
+    },
+  }),
 }))
 
 const { usePorkAgentBalance } = await import("@/providers/balance")
@@ -28,20 +37,22 @@ describe("usePorkAgentBalance", () => {
   const originalFetch = globalThis.fetch
   const fetchCalls: Array<{ url: string; init?: RequestInit }> = []
   let respondOk = true
+  let responseBody: Record<string, unknown> = {
+    unlimited: false, cap_usd: 10, spent_usd: 3.21, remaining_usd: 6.79, resets_at: "2026-12-01T00:00:00",
+  }
 
   beforeEach(() => {
     fetchCalls.length = 0
     respondOk = true
+    responseBody = {
+      unlimited: false, cap_usd: 10, spent_usd: 3.21, remaining_usd: 6.79, resets_at: "2026-12-01T00:00:00",
+    }
 
     // SAFETY: the hook calls fetch only with a URL string and an init, which this fake accepts.
     globalThis.fetch = ((async (input: string | URL | Request, init?: RequestInit) => {
       fetchCalls.push({ url: String(input), init })
 
-      const body = respondOk
-        ? { unlimited: false, cap_usd: 10, spent_usd: 3.21, remaining_usd: 6.79, resets_at: "2026-12-01T00:00:00" }
-        : {}
-
-      return new Response(JSON.stringify(body), { status: respondOk ? 200 : 401 })
+      return new Response(JSON.stringify(respondOk ? responseBody : {}), { status: respondOk ? 200 : 401 })
     }) as typeof globalThis.fetch)
   })
 
@@ -81,8 +92,23 @@ describe("usePorkAgentBalance", () => {
     await withBalance(async (balance) => {
       expect(balance()?.amount).toBe("$6.79")
       expect(balance()?.kind).toBe("capped")
+      expect(balance()?.detail).toContain("of $10.00 spent · resets ")
       expect(fetchCalls[0]?.url).toBe("https://api.porkagent.com/api/v1/balance")
       expect(fetchCalls[0]?.init?.headers).toEqual({ authorization: "Bearer pork_test" })
+    })
+  })
+
+  test("says 'no reset' for a lifetime allowance (resets_at null)", async () => {
+    responseBody = { unlimited: false, cap_usd: 10, spent_usd: 3.21, remaining_usd: 6.79, resets_at: null }
+    providersState.all.set("porkagent", {
+      id: "porkagent",
+      options: { baseURL: "https://api.porkagent.com/v1", apiKey: "pork_test" },
+    })
+
+    await withBalance(async (balance) => {
+      expect(balance()?.kind).toBe("capped")
+      expect(balance()?.amount).toBe("$6.79")
+      expect(balance()?.detail).toBe("$3.21 of $10.00 spent · no reset")
     })
   })
 

@@ -82,15 +82,24 @@ describe("parseBalance", () => {
     },
   }
 
-  test("capped key -> remaining usd figure", () => {
+  test("capped key (lifetime allowance) -> remaining usd figure, 'no reset'", () => {
     const value = parseBalance(
-      { unlimited: false, cap_usd: 10, spent_usd: 3.21, remaining_usd: 6.79, resets_at: "2026-12-01T00:00:00" },
+      { unlimited: false, cap_usd: 10, spent_usd: 3.21, remaining_usd: 6.79, resets_at: null },
       language,
     )
 
     expect(value?.kind).toBe("capped")
     expect(value?.amount).toBe("$6.79")
-    expect(value?.detail).toContain("$3.21 of $10.00 spent today")
+    expect(value?.detail).toBe("$3.21 of $10.00 spent · no reset")
+  })
+
+  test("capped key with a reset date still renders it (defensive)", () => {
+    const value = parseBalance(
+      { unlimited: false, cap_usd: 10, spent_usd: 3.21, remaining_usd: 6.79, resets_at: "2026-12-01T00:00:00" },
+      language,
+    )
+
+    expect(value?.detail).toContain("$3.21 of $10.00 spent · resets ")
   })
 
   test("unlimited key -> nothing to show", () => {
