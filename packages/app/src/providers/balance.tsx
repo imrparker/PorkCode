@@ -4,14 +4,15 @@ import { useProviders } from "@/providers/catalog/providers"
 import { useLanguage } from "@/runtime/i18n/language"
 
 /**
- * Remaining daily allowance for the PorkAgent panel, shown as a quiet badge next to the model
+ * Remaining allowance for the PorkAgent panel, shown as a quiet badge next to the model
  * chip. The panel prices every request against the Opus 4.8 rate card and meters it per key
- * (a daily USD cap that resets at local midnight) or per IP for keyless traffic (a daily token
- * cap). This hook polls GET {root}/api/v1/balance with the same Bearer key the provider already
- * sends, so no protocol change is needed - only the panel answering CORS for the app origin.
+ * (a LIFETIME USD allowance - it never resets, so `resets_at` is null) or per IP for keyless
+ * traffic (the free tier's daily token cap, which keeps its midnight reset). This hook polls
+ * GET {root}/api/v1/balance with the same Bearer key the provider already sends, so no
+ * protocol change is needed - only the panel answering CORS for the app origin.
  *
  * The badge hides itself when there is nothing to show: no PorkAgent provider configured, the
- * key has no daily cap (`unlimited: true`), the panel is unreachable, or the request failed.
+ * key has no allowance (`unlimited: true`), the panel is unreachable, or the request failed.
  */
 
 export const BALANCE_POLL_MS = 60_000
@@ -103,10 +104,12 @@ export function parseBalance(body: unknown, language: Translator) {
   if (capped.unlimited === true) return undefined
 
   if (typeof capped.remaining_usd === "number") {
+    // The key cap is a LIFETIME allowance: `resets_at` is null, so the tooltip says
+    // "no reset" instead of dangling a "resets " with nothing after it.
     const detail = language.t("porkagent.balance.capped.detail", {
       spent: formatUsd(capped.spent_usd ?? 0),
       cap: formatUsd(capped.cap_usd ?? 0),
-      at: capped.resets_at ? new Date(capped.resets_at).toLocaleString() : "",
+      at: capped.resets_at ? "resets " + new Date(capped.resets_at).toLocaleString() : "no reset",
     })
 
     // A missing i18n key would leave the badge with no tooltip; stay hidden instead.
