@@ -29,6 +29,7 @@ import type { useNewSessionLocationDialog } from "@/new-session/location/dialog"
 import { useLanguage } from "@/runtime/i18n/language"
 import { useWorkspaceLocation } from "@/workspaces/location"
 import { useProviders } from "@/providers/catalog/providers"
+import { PorkAgentBalanceBadge, usePorkAgentBalance } from "@/providers/balance"
 import { NEW_SESSION_CONTENT_WIDTH } from "@/new-session/layout"
 import { Persist, persisted } from "@/runtime/persistence/storage"
 import { Persistence } from "@/runtime/persistence/schema"
@@ -65,6 +66,10 @@ export function NewSessionView(props: {
       },
     })
 
+  // Remaining daily allowance on the PorkAgent panel, shown next to the model chip.
+  const workspace = useWorkspaceLocation()
+  const balance = usePorkAgentBalance(() => workspace().directory)
+
   return (
     <div class="@container relative flex flex-col min-h-0 h-full flex-1">
       <div
@@ -86,7 +91,7 @@ export function NewSessionView(props: {
             <div class="mt-8 flex flex-col gap-3">
               <div data-slot="new-session-composer" class="flex flex-col gap-1">
                 <div class="relative z-10">
-                  <Composer model={props.composer} />
+                  <Composer model={props.composer} modelBadge={<PorkAgentBalanceBadge balance={balance} />} />
                 </div>
                 <Show when={props.project.selected()}>
                   {(project) => (

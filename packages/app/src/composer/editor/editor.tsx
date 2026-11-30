@@ -88,6 +88,8 @@ export type ComposerEditorProps = {
   borderUnderlay?: boolean
   class?: string
   modelControl?: JSX.Element
+  /** Quiet status badge rendered after the model chip (e.g. the PorkAgent daily-balance figure). */
+  modelBadge?: JSX.Element
   modelControlsVisible?: boolean
   attachKeybind?: string[]
   attachShortcut?: string
@@ -472,6 +474,7 @@ export function ComposerEditor(props: ComposerEditorProps) {
               </Show>
               <Show when={props.modelControlsVisible ?? true}>
                 {props.modelControl}
+                {props.modelBadge}
                 <Show when={view.variant} keyed>
                   {(control) => (
                     <Show when={control.options().length > 1}>

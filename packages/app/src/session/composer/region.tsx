@@ -45,6 +45,7 @@ import { useOpenSessionRoute } from "../session-identity-header"
 import { resolveSessionComposerSelection } from "./selection"
 import { composerModelLabelKey, composerModelLabels, composerProviderName } from "@/composer/model-label"
 import { useProviders } from "@/providers/catalog/providers"
+import { PorkAgentBalanceBadge, usePorkAgentBalance } from "@/providers/balance"
 import { SubagentBar } from "./subagent-bar"
 import { createSessionRequestModel } from "../requests/model"
 import type { Region } from "@/runtime/plugin/panels"
@@ -487,6 +488,8 @@ export function ActiveSessionComposerRegion(props: {
   }
 
   const providers = useProviders(() => props.session.data.info()?.location.directory)
+  // Remaining daily allowance on the PorkAgent panel, shown next to the model chip.
+  const balance = usePorkAgentBalance(() => props.session.data.info()?.location.directory)
 
   const modelLabels = createMemo(() =>
     composerModelLabels(
@@ -566,6 +569,7 @@ export function ActiveSessionComposerRegion(props: {
                   borderUnderlay
                   readOnly={props.model.queue.undoing()}
                   suggestionBoundary={props.suggestionBoundary}
+                  modelBadge={<PorkAgentBalanceBadge balance={balance} />}
                 />
               </VoiceComposer>
             </div>
