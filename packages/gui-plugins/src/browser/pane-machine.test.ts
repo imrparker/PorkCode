@@ -150,7 +150,7 @@ describe("binding close reason", () => {
     expect(transitionBinding(closed, { type: "pane.disposed" })).toEqual({ state: closed, effects: [] })
   })
 
-  test("an unavailable server suspends an attached binding with its tabs and rejects a connecting one", () => {
+  test("an unavailable server suspends an attached binding with its tabs and retries a connecting one", () => {
     const restore = { tabs: [tab(tabA, dashboard)], focusedTabID: tabA }
     const suspended = play(attached(restore), on({ type: "attachment.ended", outcome: "unavailable" }))
     expect(closeEvents(suspended.effects)).toEqual([
@@ -158,14 +158,25 @@ describe("binding close reason", () => {
     ])
     expect(suspended.effects.map((effect) => effect.type)).not.toContain("remove-restore")
 
+    // A server that answered "unavailable" may only still be activating its plugins, so a connecting binding is
+    // retryable instead of latching the server unsupported.
     const connecting = play(
       createPaneState(),
       registered(restore),
       on({ type: "attachment.ended", outcome: attachmentFailure({ type: "rpc.unavailable", message: "gone" }) }),
     )
 
-    expect(closeEvents(connecting.effects)).toEqual([{ state: null, error: "browser.pane.unsupported" }])
+    expect(closeEvents(connecting.effects)).toEqual([{ state: null, error: "browser.pane.registration.closed" }])
     expect(connecting.effects.at(-1)).toEqual({ type: "teardown", binding: "b1" })
+    expect(connecting.effects.map((effect) => effect.type)).not.toContain("remove-restore")
+
+    // A server that decisively cannot speak the protocol still closes as unsupported.
+    const verdict = play(
+      createPaneState(),
+      registered(),
+      on({ type: "attachment.ended", outcome: attachmentFailure({ type: "rpc.method_not_found" }) }),
+    )
+    expect(closeEvents(verdict.effects)).toEqual([{ state: null, error: "browser.pane.unsupported" }])
   })
 
   test("classifies attachment failures", () => {

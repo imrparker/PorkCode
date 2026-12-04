@@ -269,10 +269,12 @@ function closeReason(state: ActiveBinding, event: BindingEvent): PaneCloseReason
 
   if (event.outcome === "unsupported") return "browser.pane.unsupported"
 
-  // A server that drops an attachment it accepted, as on idle eviction, suspends it; one that never accepted it has no
-  // browser plugin.
+  // A server that drops an attachment it accepted suspends it, as an idle eviction does. One that never accepted it
+  // may only not have activated the browser plugin yet (the server's RPC waits for activation before failing), so a
+  // connecting binding fails as retryable registration.closed and the window re-registers with backoff. A server
+  // that decisively cannot speak this protocol arrives as the "unsupported" outcome instead.
   if (event.outcome === "unavailable")
-    return state.status === "attached" ? "browser.pane.suspended" : "browser.pane.unsupported"
+    return state.status === "attached" ? "browser.pane.suspended" : "browser.pane.registration.closed"
 
   return "browser.pane.registration.closed"
 }
