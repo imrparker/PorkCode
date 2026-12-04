@@ -8,10 +8,14 @@ import { Event } from "@opencode/schema/event"
 import type { Tool } from "@opencode/schema/tool"
 import type { StandardSchemaV1 } from "@standard-schema/spec"
 import { makeLocationNode } from "@opencode/util/effect/app-node"
-import { Context, Deferred, Effect, JsonSchema, Layer, Schema, SchemaRepresentation, Stream } from "effect"
+import { Context, Deferred, Duration, Effect, JsonSchema, Layer, Option, Schema, SchemaRepresentation, Stream } from "effect"
 import { Bus } from "./bus.js"
 import { Location } from "./location.js"
+import { Service as PluginService } from "./plugin/service.js"
 import { optional, statics } from "./schema.js"
+
+/** How long an RPC lookup may wait for pending plugin activation before failing the call as unavailable. */
+export const PLUGIN_ACTIVATION_WAIT_MS = 10_000
 
 export interface Interface {
   readonly register: RpcDomain["register"]
@@ -108,7 +112,20 @@ const layer = Layer.effect(
     const call = Effect.fn("Rpc.call")(function* (rpcID: string, name: string, input: unknown) {
       if (yield* Deferred.isDone(closed))
         return yield* Effect.fail(failure("rpc.unavailable", `RPC is unavailable: ${rpcID}`))
-      const entry = registrations.get(rpcID)?.at(-1)
+      let entry = registrations.get(rpcID)?.at(-1)
+      if (!entry) {
+        // A cold Location activates its plugins in the background, and plugin-provided RPCs register from inside
+        // their effects, so an early call would otherwise observe an empty registry and fail an RPC that activation
+        // is about to register. Await the activation latch like session entry points do, then re-check. The wait is
+        // bounded so a genuinely absent RPC still fails, and a graph without the plugin service skips it entirely.
+        const plugin = yield* Effect.serviceOption(PluginService)
+        if (Option.isSome(plugin))
+          yield* plugin.value.awaitActivation.pipe(
+            Effect.timeoutOption(Duration.millis(PLUGIN_ACTIVATION_WAIT_MS)),
+            Effect.asVoid,
+          )
+        entry = registrations.get(rpcID)?.at(-1)
+      }
       if (!entry) return yield* Effect.fail(failure("rpc.unavailable", `RPC is unavailable: ${rpcID}`))
       if (!Object.hasOwn(entry.definition.methods, name) || !Object.hasOwn(entry.handlers, name))
         return yield* Effect.fail(failure("rpc.method_not_found", `Unknown RPC method: ${rpcID}.${name}`))
