@@ -94,6 +94,14 @@ describe("PorkAgentPlugin", () => {
               (model) => model !== undefined,
             )
             expect(qwen4?.variants).toEqual(["none", "low", "high", "xhigh"].map(expected))
+            // The plugin's compatibility keys ride on the discovered model entry; the resolver merges
+            // them into request-time capabilities (toolResultMedia off -> tool-result media is replayed
+            // as a follow-up user message because vLLM's Rust frontend accepts text parts only in
+            // function_call_output; the responses surface's output_tokens estimate stays on).
+            expect(qwen4?.compatibility).toMatchObject({
+              toolResultMedia: false,
+              usageExcludesToolCallTokens: true,
+            })
             // Models without a known reasoning set keep an empty menu.
             expect(coder?.variants).toEqual([])
             expect(yield* modelState.get(providerID, Model.ID.make("unloaded-model"))).toBeUndefined()

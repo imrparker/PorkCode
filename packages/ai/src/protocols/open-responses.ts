@@ -658,8 +658,20 @@ const lowerMessages = Effect.fnUntraced(function* (request: LLMRequest, adapter:
   const custom = OpenAIFreeform.tools(request)
   const customTool = (part: ToolCallPart | ToolResultPart) =>
     part.namespace === undefined ? custom.get(part.name) : undefined
+  // vLLM's Rust frontend accepts text parts only inside `function_call_output` (the Open Responses spec
+  // also allows media), so with toolResultMedia disabled the tool-result media is buffered and replayed
+  // as one follow-up user message after the run of tool outputs. Flushing only on non-tool messages
+  // keeps every tool message adjacent to its assistant turn for responses->chat conversions.
+  const replayToolResultMedia = request.model.capabilities?.toolResultMedia === false
+  const mediaReplay: MediaInput[] = []
+  const flushMediaReplay = () => {
+    if (mediaReplay.length === 0) return
+    input.push({ type: "message", role: "user", content: [...mediaReplay] })
+    mediaReplay.length = 0
+  }
 
   for (const message of request.messages) {
+    if (message.role !== "tool") flushMediaReplay()
     const rawMetadata =
       message.role === "user" || message.role === "assistant"
         ? message.providerMetadata?.[providerMetadataKey]
@@ -809,14 +821,26 @@ const lowerMessages = Effect.fnUntraced(function* (request: LLMRequest, adapter:
     }
 
     for (const part of message.content) {
-      input.push({
-        type: customTool(part) ? "custom_tool_call_output" : "function_call_output",
-        call_id: part.id,
-        output: yield* lowerToolResultOutput(part, request, adapter),
-      })
+      const output = yield* lowerToolResultOutput(part, request, adapter)
+      const type = customTool(part) ? "custom_tool_call_output" : "function_call_output"
+      if (!replayToolResultMedia || typeof output === "string") {
+        input.push({ type, call_id: part.id, output })
+        continue
+      }
+      const text = output.filter((item): item is { type: "input_text"; text: string } => item.type === "input_text")
+      const media = output.filter((item): item is MediaInput => item.type !== "input_text")
+      if (media.length === 0) {
+        input.push({ type, call_id: part.id, output: text })
+        continue
+      }
+      // Media-only results emit an empty-string output; the image rides in the replayed user message
+      // flushed after the tool-output run (both shapes verified against vLLM's Rust frontend).
+      input.push({ type, call_id: part.id, output: text.length > 0 ? text : "" })
+      mediaReplay.push(...media)
     }
   }
 
+  flushMediaReplay()
   return input
 })
 

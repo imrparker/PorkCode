@@ -220,6 +220,36 @@ describe("ConfigProviderPlugin.Plugin", () => {
     }),
   )
 
+  it.effect("passes configured tool result media compatibility to the runtime model", () =>
+    Effect.gen(function* () {
+      // vLLM's Rust frontend accepts text parts only inside function_call_output; with the capability
+      // off, the resolver must carry toolResultMedia:false through to request-time capabilities so the
+      // Responses protocol replays tool-result media as a follow-up user message.
+      const providers = yield* Provider.Service
+      const models = yield* Model.Service
+      const providerID = Provider.ID.make("textonly")
+      yield* providers.transform((editor) => {
+        editor.update(providerID, (provider) => {
+          provider.package = "@opencode/ai/providers/openai-compatible/responses"
+          provider.settings = { baseURL: "https://textonly.test/v1" }
+        })
+        editor.models.update(providerID, Model.ID.make("qwen4"), () => {})
+      })
+      yield* addPlugin([
+        new Document({
+          type: "document",
+          info: decode({
+            providers: { textonly: { models: { qwen4: { compatibility: { toolResultMedia: false } } } } },
+          }),
+        }),
+      ])
+
+      const qwen4 = required(yield* models.get(providerID, Model.ID.make("qwen4")))
+      expect(qwen4.compatibility).toEqual({ toolResultMedia: false })
+      expect((yield* ModelResolver.fromCatalogModel(qwen4)).capabilities?.toolResultMedia).toBe(false)
+    }),
+  )
+
   it.effect("keeps the provider websocket policy out of model settings", () =>
     Effect.gen(function* () {
       const providers = yield* Provider.Service

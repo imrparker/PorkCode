@@ -235,6 +235,83 @@ describe("Open Responses-compatible route", () => {
     }),
   )
 
+  it.effect("replays tool-result media as a follow-up user message when toolResultMedia is disabled", () =>
+    Effect.gen(function* () {
+      // vLLM's Rust frontend accepts text parts only inside function_call_output; with the capability off,
+      // tool-result media rides in a user message flushed after the run of tool outputs instead.
+      const model = LanguageModel.update(
+        configure({ apiKey: "test-key", baseURL: "https://responses.example.test/v1" }).model("example-model"),
+        { capabilities: { toolResultMedia: false } },
+      )
+      const image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
+      const prepared = yield* compileRequest(
+        ai.request({
+          model,
+          messages: [
+            Message.assistant({ type: "tool-call", id: "call_1", name: "screenshot", input: {} }),
+            Message.tool({
+              id: "call_1",
+              name: "screenshot",
+              resultType: "content",
+              result: [
+                { type: "text", text: "captured" },
+                { type: "file", uri: image, mime: "image/png", name: "shot.png" },
+              ],
+            }),
+          ],
+        }),
+      )
+
+      expect(prepared.body.input).toEqual([
+        { type: "function_call", call_id: "call_1", name: "screenshot", arguments: "{}" },
+        {
+          type: "function_call_output",
+          call_id: "call_1",
+          output: [{ type: "input_text", text: "captured" }],
+        },
+        {
+          type: "message",
+          role: "user",
+          content: [{ type: "input_image", image_url: image, detail: "auto" }],
+        },
+      ])
+    }),
+  )
+
+  it.effect("emits an empty-string output for media-only tool results in replay mode", () =>
+    Effect.gen(function* () {
+      const model = LanguageModel.update(
+        configure({ apiKey: "test-key", baseURL: "https://responses.example.test/v1" }).model("example-model"),
+        { capabilities: { toolResultMedia: false } },
+      )
+      const image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
+      const prepared = yield* compileRequest(
+        ai.request({
+          model,
+          messages: [
+            Message.assistant({ type: "tool-call", id: "call_1", name: "screenshot", input: {} }),
+            Message.tool({
+              id: "call_1",
+              name: "screenshot",
+              resultType: "content",
+              result: [{ type: "file", uri: image, mime: "image/png", name: "shot.png" }],
+            }),
+          ],
+        }),
+      )
+
+      expect(prepared.body.input).toEqual([
+        { type: "function_call", call_id: "call_1", name: "screenshot", arguments: "{}" },
+        { type: "function_call_output", call_id: "call_1", output: "" },
+        {
+          type: "message",
+          role: "user",
+          content: [{ type: "input_image", image_url: image, detail: "auto" }],
+        },
+      ])
+    }),
+  )
+
   it.effect("defaults image detail so strict responses servers accept the part", () =>
     Effect.gen(function* () {
       const model = configure({

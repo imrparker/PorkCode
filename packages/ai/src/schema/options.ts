@@ -284,6 +284,10 @@ export interface Capabilities {
   // The endpoint's reported output tokens exclude tool-call argument tokens, so the parser estimates them from the
   // streamed arguments into `Usage.estimatedToolCallTokens`. OpenAI Responses hosts only.
   readonly usageExcludesToolCallTokens?: boolean
+  // The endpoint accepts media (image/file/video) parts inside `function_call_output` tool results. When false,
+  // the Responses protocol replays tool-result media as a follow-up user message instead (vLLM's Rust frontend
+  // accepts text parts only there). Unset keeps the spec shape.
+  readonly toolResultMedia?: boolean
   readonly serviceTier?: ReadonlyArray<OpenString<"flex" | "priority" | "fast" | "ultrafast" | "standby">>
 }
 

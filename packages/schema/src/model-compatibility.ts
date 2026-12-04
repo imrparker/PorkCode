@@ -48,6 +48,8 @@ export const Compatibility = Schema.Struct({
   supportsSystemUpdates: Schema.Boolean.pipe(optional),
   /** OpenAI Responses: `output_tokens` omits function_call argument tokens (LM Studio 0.4.28). The parser estimates them from streamed arguments into `Usage.estimatedToolCallTokens`. */
   usageExcludesToolCallTokens: Schema.Boolean.pipe(optional),
+  /** OpenAI Responses: the endpoint accepts media parts inside `function_call_output`. When false, tool-result media is replayed as a follow-up user message instead (vLLM's Rust frontend accepts text parts only there). */
+  toolResultMedia: Schema.Boolean.pipe(optional),
   /** System One: where the decision host reads media. Unset keeps the route default. */
   mediaInput: MediaInput.pipe(optional),
 }).annotate({ identifier: "Model.Compatibility" })

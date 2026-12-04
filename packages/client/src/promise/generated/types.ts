@@ -696,6 +696,7 @@ export type ModelCompatibility = {
   supportsEffortUpdates?: boolean
   supportsSystemUpdates?: boolean
   usageExcludesToolCallTokens?: boolean
+  toolResultMedia?: boolean
   mediaInput?: ModelMediaInput
 }
 
@@ -710,6 +711,7 @@ export type ProviderCompatibility = {
   cacheFormat?: ModelCacheFormat
   supportsSystemUpdates?: boolean
   usageExcludesToolCallTokens?: boolean
+  toolResultMedia?: boolean
   mediaInput?: ModelMediaInput
 }
 
