@@ -62,7 +62,13 @@ export const make = createLocalProviderPlugin({
     context: Math.min(...item.loaded_instances.map((instance) => instance.config.context_length)),
     // LM Studio's /v1/responses reports output_tokens equal to reasoning_tokens whenever a function_call is produced;
     // its chat surface counts arguments correctly but the responses loader is required for cache-hit reporting.
-    compatibility: { usageExcludesToolCallTokens: true },
+    compatibility: {
+      usageExcludesToolCallTokens: true,
+      // The vLLM backend's Rust frontend accepts text parts only inside function_call_output, so tool-result
+      // media (browser screenshots et al.) is replayed as a follow-up user message - a shape every host
+      // behind this router accepts, LM Studio included.
+      toolResultMedia: false,
+    },
     // The thinking-level menu ships with the model for every client; per-machine config stays an override.
     ...(isQwen38(item.key) ? { reasoning: QWEN38_REASONING } : isQwen4(item.key) ? { reasoning: QWEN4_REASONING } : {}),
   }),

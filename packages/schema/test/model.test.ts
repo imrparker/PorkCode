@@ -69,6 +69,9 @@ describe("Model.Compatibility", () => {
     for (const usageExcludesToolCallTokens of [false, true]) {
       expect(decode({ usageExcludesToolCallTokens })).toEqual({ usageExcludesToolCallTokens })
     }
+    for (const toolResultMedia of [false, true]) {
+      expect(decode({ toolResultMedia })).toEqual({ toolResultMedia })
+    }
   })
 
   test("omits undefined protocol capability overrides when encoded", () => {
@@ -78,6 +81,7 @@ describe("Model.Compatibility", () => {
         supportsThinkingBlockBinding: undefined,
         supportsSystemUpdates: undefined,
         usageExcludesToolCallTokens: undefined,
+        toolResultMedia: undefined,
       }),
     ).toEqual({})
   })

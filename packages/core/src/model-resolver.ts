@@ -274,6 +274,7 @@ const CAPABILITY_KEYS = [
   "supportsEffortUpdates",
   "supportsSystemUpdates",
   "usageExcludesToolCallTokens",
+  "toolResultMedia",
 ] as const
 
 const capabilities = (base: LanguageModel["capabilities"], compatibility: Compatibility) => ({
@@ -287,6 +288,7 @@ const capabilities = (base: LanguageModel["capabilities"], compatibility: Compat
   ...("usageExcludesToolCallTokens" in compatibility
     ? { usageExcludesToolCallTokens: compatibility.usageExcludesToolCallTokens }
     : {}),
+  ...("toolResultMedia" in compatibility ? { toolResultMedia: compatibility.toolResultMedia } : {}),
 })
 
 /** Settings and package loading shared by every model type: credentials, variables, canonical provider, overlays. */
