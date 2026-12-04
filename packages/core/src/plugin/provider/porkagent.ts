@@ -32,6 +32,11 @@ const Response = Schema.Struct({ models: Schema.Array(RemoteModel) })
 const QWEN38_REASONING: ConfigProvider.Reasoning = { supported: true, effort: ["none", "low", "medium", "xhigh"] }
 const isQwen38 = (key: string) => /qwen3\.8/i.test(key)
 
+// Qwen4 thinking levels: the family drops "medium" and gains "high" (none/low/high/xhigh, "none" turns
+// thinking off). Matched on the family like Qwen3.8; out-of-family sizes are verified when hosted.
+const QWEN4_REASONING: ConfigProvider.Reasoning = { supported: true, effort: ["none", "low", "high", "xhigh"] }
+const isQwen4 = (key: string) => /qwen4/i.test(key)
+
 export const make = createLocalProviderPlugin({
   id: "opencode.provider.porkagent",
   providerID: "porkagent",
@@ -59,7 +64,7 @@ export const make = createLocalProviderPlugin({
     // its chat surface counts arguments correctly but the responses loader is required for cache-hit reporting.
     compatibility: { usageExcludesToolCallTokens: true },
     // The thinking-level menu ships with the model for every client; per-machine config stays an override.
-    ...(isQwen38(item.key) ? { reasoning: QWEN38_REASONING } : {}),
+    ...(isQwen38(item.key) ? { reasoning: QWEN38_REASONING } : isQwen4(item.key) ? { reasoning: QWEN4_REASONING } : {}),
   }),
 })
 

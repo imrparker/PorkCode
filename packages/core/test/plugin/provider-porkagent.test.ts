@@ -45,6 +45,7 @@ describe("PorkAgentPlugin", () => {
                 models: [
                   remote("qwen/qwen3-coder", { loaded: true, vision: false, tools: true }),
                   remote("Qwen/Qwen3.8-27B-FP8", { loaded: true, vision: true, tools: true }),
+                  remote("Qwen/Qwen4-35B-A3B-FP8", { loaded: true, vision: true, tools: true }),
                   remote("unloaded-model", { loaded: false }),
                   { type: "embedding", key: "nomic-embed", display_name: "Nomic Embed", loaded_instances: [{ config: { context_length: 2048 } }], max_context_length: 2048 },
                 ],
@@ -87,6 +88,12 @@ describe("PorkAgentPlugin", () => {
               settings: { reasoningEffort: effort, reasoningSummary: "auto", include: ["reasoning.encrypted_content"] },
             })
             expect(qwen38?.variants).toEqual(["none", "low", "medium", "xhigh"].map(expected))
+            // Qwen4 drops "medium" and gains "high"; "none" remains the off switch.
+            const qwen4 = yield* eventually(
+              modelState.get(providerID, Model.ID.make("Qwen/Qwen4-35B-A3B-FP8")),
+              (model) => model !== undefined,
+            )
+            expect(qwen4?.variants).toEqual(["none", "low", "high", "xhigh"].map(expected))
             // Models without a known reasoning set keep an empty menu.
             expect(coder?.variants).toEqual([])
             expect(yield* modelState.get(providerID, Model.ID.make("unloaded-model"))).toBeUndefined()
