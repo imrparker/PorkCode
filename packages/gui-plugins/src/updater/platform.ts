@@ -14,7 +14,10 @@ const restartTimeout = 10_000
 const unpackTimeout = 120_000
 
 export const make = Effect.fn("Updater.platform")(function* (channel: string) {
-  const userAgent = `porkcode/${channel === "prod" ? "latest" : channel}/${app.getVersion()}/desktop`
+  const feedChannel = channel === "prod" ? "latest" : channel
+  const userAgent = `porkcode/${feedChannel}/${app.getVersion()}/desktop`
+  // The feed packaged builds check, named after the channel the same way electron-builder publishes it.
+  const feedUrl = new URL(`https://github.com/imrparker/PorkCode/releases/download/desktop-${feedChannel}/`)
   const runFork = Effect.runForkWith(yield* Effect.context())
   updateClient.logger = {
     info: (...args) => runFork(Effect.logInfo(...args)),
@@ -51,7 +54,13 @@ export const make = Effect.fn("Updater.platform")(function* (channel: string) {
 
           if (!download) throw new Error(`Update ${result.updateInfo.version} offers no downloadable file`)
 
-          return { mode: "external", version: result.updateInfo.version, url: download.url } as const
+          // checkForUpdates hands back the feed's raw entries: their urls stay relative to the feed unless the feed
+          // writes them absolute, and shell.openExternal rejects a URL without a scheme ("Invalid URL" on macOS).
+          return {
+            mode: "external",
+            version: result.updateInfo.version,
+            url: new URL(download.url, feedUrl).href,
+          } as const
         }
 
         // electron-updater picks the installer whose name contains process.arch, which emulation on Windows ARM64

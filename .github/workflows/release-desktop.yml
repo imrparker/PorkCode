@@ -153,10 +153,12 @@ jobs:
       - name: Write the update feeds
         working-directory: packages/desktop
         run: |
-          bun script/make-update-feed.ts "${{ needs.plan.outputs.version }}" "$GITHUB_WORKSPACE/dist/latest.yml" \
+          # Absolute artifact URLs: the macOS updater opens a feed file url in the browser, which needs a scheme.
+          FEED_URL="https://github.com/imrparker/PorkCode/releases/download/desktop-latest/"
+          bun script/make-update-feed.ts "${{ needs.plan.outputs.version }}" "$GITHUB_WORKSPACE/dist/latest.yml" "$FEED_URL" \
             "$GITHUB_WORKSPACE/artifacts/porkcode-desktop-win-x64.exe" \
             "$GITHUB_WORKSPACE/artifacts/porkcode-desktop-win-arm64.exe"
-          bun script/make-update-feed.ts "${{ needs.plan.outputs.version }}" "$GITHUB_WORKSPACE/dist/latest-mac.yml" \
+          bun script/make-update-feed.ts "${{ needs.plan.outputs.version }}" "$GITHUB_WORKSPACE/dist/latest-mac.yml" "$FEED_URL" \
             "$GITHUB_WORKSPACE/artifacts/porkcode-desktop-mac-arm64.zip"
 
       - name: Publish the desktop-latest release
