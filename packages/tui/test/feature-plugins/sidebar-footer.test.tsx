@@ -84,9 +84,10 @@ test("sidebar shows onboarding without a connected integration", async () => {
   const app = await render(context({ integrations: [] }))
 
   try {
-    const frame = app.captureCharFrame()
+    // The card is narrow, so its copy wraps mid-sentence; compare against the collapsed frame.
+    const frame = app.captureCharFrame().replace(/\s+/g, " ")
     expect(frame).toContain("Getting started")
-    expect(frame).toContain("OpenCode includes free models")
+    expect(frame).toContain("PorkCode connects to local and remote model servers — no vendor sign-ins.")
     expect(frame).toContain("Connect provider")
     expect(frame).toContain("/connect")
   } finally {

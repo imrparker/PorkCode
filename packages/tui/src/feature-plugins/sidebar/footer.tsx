@@ -54,9 +54,11 @@ export function SidebarOnboarding(props: { context: Plugin.Context; sessionID: s
               ✕
             </text>
           </box>
-          <text fg={props.context.theme.text.muted}>PorkCode includes free models so you can start immediately.</text>
           <text fg={props.context.theme.text.muted}>
-            Connect from 75+ providers to use other models, including Claude, GPT, Gemini etc
+            PorkCode connects to local and remote model servers — no vendor sign-ins.
+          </text>
+          <text fg={props.context.theme.text.muted}>
+            LM Studio, Ollama, vLLM, llama.cpp, or any OpenAI- or Anthropic-compatible endpoint.
           </text>
           <box
             id="sidebar.footer.getting-started.connect"

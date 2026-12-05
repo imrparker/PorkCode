@@ -7,26 +7,33 @@ import {
 } from "@opencode/theme/tui"
 import { resolveThemeColors } from "./resolve"
 import { DEFAULT_THEMES, type Theme, type ThemeV1Json } from "./v1"
-import opencode from "./assets/v2/opencode.json" with { type: "json" }
+import porkcode from "./assets/v2/porkcode.json" with { type: "json" }
 import opencode2 from "./assets/v2/opencode2.json" with { type: "json" }
 
 export { DEFAULT_THEMES, type Theme, type ThemeV1Json } from "./v1"
 
 export type ThemeDocumentSource = Record<string, unknown>
 
+/** The built-in theme's name. Configs written before the rename may still say "opencode". */
+export const DEFAULT_THEME = "porkcode"
+
+export function normalizeThemeName(name: string | undefined) {
+  return !name || name === "opencode" ? DEFAULT_THEME : name
+}
+
 let customThemes: Record<string, ThemeDocumentSource> = {}
 let systemTheme: ThemeDocumentSource | undefined
 const listeners = new Set<(themes: Record<string, ThemeDocumentSource>) => void>()
 const parsed = { current: new WeakMap<object, ThemeDocument>(), newDesigns: new WeakMap<object, ThemeDocument>() }
-let opencodeTheme: (ThemeDocument & {
+let porkCodeTheme: (ThemeDocument & {
   readonly light: ModeDefinition
   readonly dark: ModeDefinition
 }) | undefined
 
-export function getOpenCodeTheme() {
-  if (opencodeTheme) return opencodeTheme
-  const document = parseThemeDocument(opencode, "opencode") as NonNullable<typeof opencodeTheme>
-  opencodeTheme = document
+export function getPorkCodeTheme() {
+  if (porkCodeTheme) return porkCodeTheme
+  const document = parseThemeDocument(porkcode, DEFAULT_THEME) as NonNullable<typeof porkCodeTheme>
+  porkCodeTheme = document
   return document
 }
 
@@ -43,12 +50,12 @@ function listThemes(): Record<string, ThemeDocumentSource> {
   // Priority: defaults < custom files < generated system.
   const themes: Record<string, ThemeDocumentSource> = {
     ...DEFAULT_THEMES,
-    opencode: getOpenCodeTheme(),
+    [DEFAULT_THEME]: getPorkCodeTheme(),
     ...customThemes,
   }
   return {
     ...themes,
-    system: systemTheme ?? themes.system ?? themes.opencode,
+    system: systemTheme ?? themes.system ?? themes[DEFAULT_THEME],
   }
 }
 

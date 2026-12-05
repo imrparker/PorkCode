@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
 import type { TerminalColors } from "@opentui/core"
-import { allThemes, hasTheme, getOpenCodeTheme, parseTheme, resolveTheme } from "../src/theme"
+import { allThemes, hasTheme, getPorkCodeTheme, normalizeThemeName, parseTheme, resolveTheme } from "../src/theme"
 import { discoverThemes } from "../src/theme/discovery"
 import { configDirectories } from "../src/util/config-directories"
 import { terminalMode } from "../src/theme/system"
@@ -17,9 +17,15 @@ test("rejects unrecognized theme structures", () => {
   expect(() => parseTheme({ version: 3 })).toThrow("Invalid theme")
 })
 
-test("registers opencode as a native V2 theme", () => {
-  expect(allThemes().opencode).toBe(getOpenCodeTheme())
-  expect(parseTheme(getOpenCodeTheme()).base).toBeDefined()
+test("registers porkcode as a native V2 theme", () => {
+  expect(allThemes().porkcode).toBe(getPorkCodeTheme())
+  expect(parseTheme(getPorkCodeTheme()).base).toBeDefined()
+})
+
+test("resolves the pre-rename opencode theme name to porkcode", () => {
+  expect(normalizeThemeName("opencode")).toBe("porkcode")
+  expect(normalizeThemeName(undefined)).toBe("porkcode")
+  expect(normalizeThemeName("nord")).toBe("nord")
 })
 
 test("keeps the experimental opencode2 theme out of the global theme list", () => {
@@ -41,8 +47,8 @@ test("detects V1 themes from their theme field and caches migrations", () => {
 
 test("decodes native V2 themes lazily once", () => {
   const source = {
-    base: getOpenCodeTheme().base,
-    light: { ...getOpenCodeTheme().light, categorical: ["red"] },
+    base: getPorkCodeTheme().base,
+    light: { ...getPorkCodeTheme().light, categorical: ["red"] },
   } as const
 
   const document = parseTheme(source)
@@ -77,7 +83,7 @@ test("replacement sources receive independent parse caches", () => {
 
 test("hasTheme checks theme presence", () => {
   expect(hasTheme("missing-theme")).toBe(false)
-  expect(hasTheme("opencode")).toBe(true)
+  expect(hasTheme("porkcode")).toBe(true)
 })
 
 test("resolveTheme rejects circular color refs", () => {
