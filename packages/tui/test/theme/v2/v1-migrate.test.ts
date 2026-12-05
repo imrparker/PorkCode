@@ -10,13 +10,13 @@ import {
   type HueScale,
   type ResolvedTheme,
 } from "@opencode/theme/tui"
-import { DEFAULT_THEMES, getOpenCodeTheme, resolveTheme as resolveV1 } from "../../../src/theme"
+import { DEFAULT_THEMES, getPorkCodeTheme, resolveTheme as resolveV1 } from "../../../src/theme"
 import opencodeSource from "../../../src/theme/assets/opencode.json" with { type: "json" }
 import type { ThemeV1Json } from "@opencode/theme/tui/v1"
 
 const opencodeV1 = opencodeSource as ThemeV1Json
-const opencodeLight = resolveThemeDocument(getOpenCodeTheme(), "light")
-const opencodeLightHues = allHues(opencodeLight)
+const porkcodeLight = resolveThemeDocument(getPorkCodeTheme(), "light")
+const porkcodeLightHues = allHues(porkcodeLight)
 
 test("migrates resolved V1 modes into V2 tokens", () => {
   const migrated = migrateV1(opencodeV1)
@@ -151,10 +151,10 @@ test("orders categorical hues by V1 semantic color mapping", () => {
 
 test("gives accent and primary ownership of their inferred hues", () => {
   const source = structuredClone(opencodeV1)
-  source.theme.success = hex(opencodeLightHues.orange[700])
-  source.theme.accent = hex(opencodeLightHues.orange[600])
-  source.theme.info = hex(opencodeLightHues.blue[700])
-  source.theme.primary = hex(opencodeLightHues.blue[600])
+  source.theme.success = hex(porkcodeLightHues.orange[700])
+  source.theme.accent = hex(porkcodeLightHues.orange[600])
+  source.theme.info = hex(porkcodeLightHues.blue[700])
+  source.theme.primary = hex(porkcodeLightHues.blue[600])
 
   const migrated = migrateV1(source)
   if (!migrated.light) throw new Error("Expected light mode")
@@ -167,7 +167,7 @@ test("gives accent and primary ownership of their inferred hues", () => {
   expect(migrated.light.hue?.accent).toBe("$hue.orange")
   expect(migrated.light.hue?.interactive).toBe("$hue.blue")
 
-  source.theme.primary = hex(opencodeLightHues.orange[500])
+  source.theme.primary = hex(porkcodeLightHues.orange[500])
   const collisionMode = migrateV1(source).light
   const collision = collisionMode?.hue?.orange
   if (typeof collision !== "object") throw new Error("Expected concrete orange scale")

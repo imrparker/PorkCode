@@ -6,14 +6,12 @@ import { render, useTerminalDimensions } from "@opentui/solid"
 import { PORKCODE_VERSION } from "../version"
 import "@opencode/tui/component/spinner-renderable"
 import { SPINNER_FRAMES } from "@opencode/tui/component/spinner"
-import { go } from "@opencode/tui/logo"
 import { setTimeout } from "node:timers/promises"
 import {
   batch,
   createEffect,
   createMemo,
   createSignal,
-  For,
   Index,
   on,
   onCleanup,
@@ -187,7 +185,6 @@ const colors = {
   text: RGBA.fromHex("#eeeeee"),
 }
 
-const monogram = go.right.slice(1)
 const sweepBlend = 8
 const textDim = RGBA.fromHex("#4c4c4c")
 const rampSteps = 32
@@ -201,7 +198,7 @@ const blend = (from: RGBA, to: RGBA, amount: number) =>
 const ramp = (from: RGBA, to: RGBA) =>
   Array.from({ length: rampSteps + 1 }, (_, step) => blend(from, to, step / rampSteps))
 const railRamp = ramp(colors.accentDim, colors.accentBright)
-const monogramRamp = ramp(colors.muted, colors.accent)
+const wordmarkRamp = ramp(colors.muted, colors.accent)
 const rampCache = new Map<RGBA, ReadonlyArray<RGBA>>()
 const rampFor = (color: RGBA) => {
   const cached = rampCache.get(color)
@@ -222,32 +219,12 @@ const phrase = (...segments: ReadonlyArray<readonly [string, RGBA, boolean?]>): 
     ...styled(segment[0], segment[1], segment[2]),
   ])
 
-function Monogram(props: { ink: () => RGBA }) {
-  const shadow = createMemo(() => {
-    const ink = props.ink()
-    return RGBA.fromValues(ink.r * 0.25, ink.g * 0.25, ink.b * 0.25)
-  })
+function Wordmark(props: { ink: () => RGBA }) {
   return (
-    <box flexDirection="column">
-      <For each={monogram}>
-        {(line) => (
-          <box flexDirection="row">
-            <For each={Array.from(line)}>
-              {(char) =>
-                char === "_" ? (
-                  <text bg={shadow()} selectable={false}>
-                    {" "}
-                  </text>
-                ) : (
-                  <text fg={props.ink()} selectable={false}>
-                    {char}
-                  </text>
-                )
-              }
-            </For>
-          </box>
-        )}
-      </For>
+    <box justifyContent="center">
+      <text fg={props.ink()} attributes={TextAttributes.BOLD} selectable={false}>
+        porkcode
+      </text>
     </box>
   )
 }
@@ -379,8 +356,8 @@ function UpdateFooter(props: {
           ? pausedHeader
           : runningHeader()),
   )
-  const monogramInk = createMemo(() =>
-    props.outcome() === "success" ? shade(monogramRamp, smoothstep(headerFade.progress())) : colors.muted,
+  const wordmarkInk = createMemo(() =>
+    props.outcome() === "success" ? shade(wordmarkRamp, smoothstep(headerFade.progress())) : colors.muted,
   )
   const rail = createMemo(() => {
     const width = Math.max(0, Math.min(30, term().width - 39))
@@ -428,7 +405,7 @@ function UpdateFooter(props: {
 
   return (
     <box width="100%" height={4} flexDirection="row" gap={1} paddingLeft={1} live={props.animating()}>
-      <Monogram ink={monogramInk} />
+      <Wordmark ink={wordmarkInk} />
       <box flexDirection="column" flexGrow={1} overflow="hidden">
         <CellLine cells={header()} />
         <Show

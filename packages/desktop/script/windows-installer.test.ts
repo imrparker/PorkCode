@@ -295,6 +295,95 @@ windows(
   120_000,
 )
 
+// Terminal users get the same `porkcode` command the macOS app's Install CLI action provides: the
+// bundled CLI is copied into the user profile and its directory joins the user Path exactly once.
+// The macro writes the real profile and Path, so the test snapshots both and restores them.
+const binDir = path.join(os.homedir(), ".porkcode", "bin")
+const installedCli = path.join(binDir, "porkcode.exe")
+
+const cliCases = [
+  {
+    name: "copies the cli and appends the bin directory to Path",
+    seed: "C:\\Tools;C:\\Other",
+    expectedPath: `C:\\Tools;C:\\Other;${binDir}`,
+  },
+  {
+    name: "leaves a Path that already contains the bin directory alone",
+    seed: `${binDir};C:\\Tools`,
+    expectedPath: `${binDir};C:\\Tools`,
+  },
+  {
+    name: "creates Path when the user has none",
+    seed: undefined,
+    expectedPath: binDir,
+  },
+]
+
+windows(
+  "installs the CLI for terminal users",
+  async () => {
+    const installer = await harness()
+    type UserPath = { type: string; data: string }
+    const queryPath = async (): Promise<UserPath | undefined> => {
+      const result = await installer.run(["reg.exe", "query", "HKCU\\Environment", "/v", "Path"])
+      if (result.code !== 0) return undefined
+      const match = /^\s*Path\s+(\S+)\s+([^\r\n]*)/m.exec(result.stdout)
+      return match ? { type: match[1]!, data: match[2]! } : undefined
+    }
+    const writePath = (snapshot: UserPath | undefined) =>
+      snapshot === undefined
+        ? installer.run(["reg.exe", "delete", "HKCU\\Environment", "/v", "Path", "/f"])
+        : installer.run(["reg.exe", "add", "HKCU\\Environment", "/v", "Path", "/t", snapshot.type, "/d", snapshot.data, "/f"])
+
+    const originalPath = await queryPath()
+    const originalCli = (await Bun.file(installedCli).exists()) ? await Bun.file(installedCli).bytes() : undefined
+
+    try {
+      const exe = await installer.compile("cli", "  !insertmacro installUserCli")
+
+      for (const item of cliCases) {
+        const root = path.join(installer.dir, item.name.replaceAll(" ", "-"))
+        await mkdir(path.join(root, "app", "resources"), { recursive: true })
+        await Bun.write(path.join(root, "app", "resources", "porkcode-cli.exe"), "cli fixture")
+        await writePath(item.seed === undefined ? undefined : { type: "REG_SZ", data: item.seed })
+
+        const result = await installer.run([exe, `/D=${path.join(root, "app")}`])
+        expect(result.code, item.name).toBe(0)
+        expect((await queryPath())?.data, item.name).toBe(item.expectedPath)
+        expect(await Bun.file(installedCli).text(), item.name).toBe("cli fixture")
+      }
+
+      // A CLI still running from a terminal locks its file. The installer keeps the running copy
+      // and exits cleanly instead of failing over a locked destination.
+      const root = path.join(installer.dir, "locked-cli")
+      const install = path.join(root, "app")
+      await mkdir(path.join(install, "resources"), { recursive: true })
+      await Bun.write(path.join(install, "resources", "porkcode-cli.exe"), "cli fixture")
+      const ping = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "PING.EXE")
+      await mkdir(binDir, { recursive: true })
+      await copyFile(ping, installedCli)
+      const running = await Bun.file(installedCli).bytes()
+      const cli = Bun.spawn([installedCli, "-n", "30", "127.0.0.1"], { stdout: "ignore" })
+      try {
+        await writePath({ type: "REG_SZ", data: "C:\\Tools" })
+        const result = await installer.run([exe, `/D=${install}`])
+        expect(result.code).toBe(0)
+        expect((await queryPath())?.data).toBe(`C:\\Tools;${binDir}`)
+        expect(await Bun.file(installedCli).bytes()).toEqual(running)
+      } finally {
+        cli.kill()
+        await cli.exited
+      }
+    } finally {
+      await writePath(originalPath)
+      if (originalCli === undefined) await rm(installedCli, { force: true })
+      else await Bun.write(installedCli, originalCli)
+      await installer.cleanup()
+    }
+  },
+  120_000,
+)
+
 // Stand-ins for the app are copies of ping.exe: it exits with 0 when it finishes and 1 when terminated.
 const runningCases = [
   { name: "a manual install stops the app at once", args: [], pings: 30, exitCode: 1 },

@@ -37,6 +37,58 @@
     DeleteRegKey HKCU "Software\Classes\opencode"
   ${EndIf}
   !insertmacro leaveSharedInstall
+  !insertmacro installUserCli
+!macroend
+
+; Gives terminal users the same `porkcode` command the macOS app's Install CLI action provides: the
+; bundled CLI is copied into the user profile and that directory joins the user Path. Every install
+; refreshes the copy, in-app updates included; one still running from a terminal window locks the
+; file, so a failed copy is skipped and the next install refreshes it. Uninstall leaves the CLI and
+; its Path entry alone, the same way it leaves session data behind. ReadRegStr returns the expanded
+; Path, so rewriting it as REG_SZ bakes in any %variables% it held.
+!macro installUserCli
+  ; Only touch the user environment when the build actually bundles the CLI.
+  ${If} ${FileExists} "$INSTDIR\resources\porkcode-cli.exe"
+    CreateDirectory "$PROFILE\.porkcode\bin"
+    ClearErrors
+    CopyFiles /SILENT "$INSTDIR\resources\porkcode-cli.exe" "$PROFILE\.porkcode\bin\porkcode.exe"
+    ${If} ${Errors}
+      DetailPrint "PorkCode CLI is in use; keeping the existing copy"
+    ${EndIf}
+    ClearErrors
+    ReadRegStr $R0 HKCU "Environment" "Path"
+    ${If} ${Errors}
+      StrCpy $R0 ""
+    ${EndIf}
+    ; Append the bin directory only when it is not already an entry of Path.
+    StrCpy $R1 "$PROFILE\.porkcode\bin"
+    StrLen $R2 "$R1;"
+    StrCpy $R3 "$R0;"
+    StrLen $R4 $R3
+    StrCpy $R5 0
+    StrCpy $R6 0
+    ${Do}
+      ${If} $R5 >= $R4
+        ${ExitDo}
+      ${EndIf}
+      StrCpy $R7 $R3 $R2 $R5
+      ${If} $R7 == "$R1;"
+        StrCpy $R6 1
+        ${ExitDo}
+      ${EndIf}
+      IntOp $R5 $R5 + 1
+    ${Loop}
+    ${If} $R6 == 0
+      ${If} $R0 == ""
+        StrCpy $R0 "$R1"
+      ${Else}
+        StrCpy $R0 "$R0;$R1"
+      ${EndIf}
+      WriteRegStr HKCU "Environment" "Path" "$R0"
+      ; Tell Explorer so terminals opened from now on inherit the new entry.
+      System::Call "user32::SendMessageTimeoutA(i 0xffff, i 0x1a, i 0, s 'Environment', i 0x2, i 5000, *i .R9)"
+    ${EndIf}
+  ${EndIf}
 !macroend
 
 ; Removes this channel's files from the shared directory, and the directory with the files every
