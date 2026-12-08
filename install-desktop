@@ -101,14 +101,22 @@ xattr -dr com.apple.quarantine "$app_bundle" 2>/dev/null || true
 
 version="$(defaults read "${app_bundle}/Contents/Info" CFBundleShortVersionString 2>/dev/null || echo unknown)"
 
-if pgrep -x "$APP" >/dev/null 2>&1; then
+# pgrep's process-name view does not reliably include PorkCode's main process on
+# current macOS builds, so detect through ps instead: the main process's comm is
+# the bundle executable path or the bare app name. Helpers, crashpad, and the CLI
+# daemon match neither form.
+app_pids() {
+    ps -axo pid,comm | awk -v app="$APP" 'index($0, app ".app/Contents/MacOS/" app) || $2 == app { print $1 }'
+}
+
+if [[ -n "$(app_pids)" ]]; then
     echo -e "${MUTED}Quitting the running ${APP}...${NC}"
     osascript -e 'with timeout of 15 seconds' -e "quit app \"${APP}\"" -e 'end timeout' 2>/dev/null || true
     for _ in {1..15}; do
-        pgrep -x "$APP" >/dev/null 2>&1 || break
+        if [[ -z "$(app_pids)" ]]; then break; fi
         sleep 1
     done
-    if pgrep -x "$APP" >/dev/null 2>&1; then
+    if [[ -n "$(app_pids)" ]]; then
         echo -e "${RED}Error: ${APP} is still running. Quit it and run the installer again.${NC}"
         exit 1
     fi
