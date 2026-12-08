@@ -31,7 +31,7 @@ Options:
 
 Examples:
     ./install-desktop
-    curl -fsSL https://raw.githubusercontent.com/imrparker/PorkCode/develop/install-desktop | bash
+    curl -fsSL https://raw.githubusercontent.com/imrparker/PorkCode/prod/install-desktop | bash
 EOF
 }
 
