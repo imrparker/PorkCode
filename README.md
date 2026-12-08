@@ -10,6 +10,25 @@ PorkCode is a fork of [OpenCode](https://github.com/anomalyco/opencode). It only
 
 The rest is upstream OpenCode: the TUI, web UI, desktop app, agent loop, tools, permissions, plugins, and MCP support.
 
+## Install
+
+**Desktop app (macOS, Apple Silicon).** `install-desktop` downloads the latest `desktop-latest` release, clears the quarantine attribute so Gatekeeper never intercepts it, and installs `PorkCode.app` into `/Applications` (`~/Applications` when that isn't writable). Run it again any time to update:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/imrparker/PorkCode/develop/install-desktop | bash
+```
+
+Add `--with-cli` to also install the bundled CLI to `~/.porkcode/bin` and put it on your `PATH`; `--no-launch` skips opening the app. Builds are ad-hoc signed and not notarized, so macOS may ask for microphone or folder access the first time the app uses them, and a new build can ask again.
+
+**CLI.** Build from source — `bun install` from the repository root first — then install the binary for your machine:
+
+```bash
+cd packages/cli
+bun script/build.ts --single
+cd ../..
+./install --binary packages/cli/dist/cli-darwin-arm64/bin/porkcode  # Apple Silicon example
+```
+
 ## Development
 
 Requires [Bun](https://bun.sh) at the version pinned in `packageManager`; older releases lack the `check` command and are rejected by the build scripts. Packaged builds also need Node on `PATH`: JS tools (`vite`, `electron-vite`, `electron-builder`) launch through `.cmd` shims, so an x64-emulated Node on ARM64 Windows fails to find the native bindings that Bun installed for arm64.

@@ -1,0 +1,194 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+APP=PorkCode
+REPO=imrparker/PorkCode
+TAG=desktop-latest
+ASSET=porkcode-desktop-mac-arm64.zip
+URL="https://github.com/${REPO}/releases/download/${TAG}/${ASSET}"
+
+MUTED='\033[0;2m'
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+NC='\033[0m' # No Color
+
+usage() {
+    cat <<EOF
+PorkCode Desktop Installer
+
+Installs or updates the PorkCode desktop app (macOS, Apple Silicon) from the
+latest ${TAG} GitHub release. The zip is fetched with curl, which never sets
+the quarantine attribute, and anything that survives is stripped, so macOS
+Gatekeeper does not intercept the install. Re-run this script any time to
+update.
+
+Usage: install-desktop [options]
+
+Options:
+    -h, --help          Display this help message
+        --with-cli      Also install the bundled CLI to ~/.porkcode/bin
+        --no-launch     Don't open the app after installing
+
+Examples:
+    ./install-desktop
+    curl -fsSL https://raw.githubusercontent.com/imrparker/PorkCode/develop/install-desktop | bash
+EOF
+}
+
+with_cli=false
+launch=true
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        --with-cli)
+            with_cli=true
+            shift
+            ;;
+        --no-launch)
+            launch=false
+            shift
+            ;;
+        *)
+            echo -e "${RED}Unknown option: $1${NC}"
+            usage
+            exit 1
+            ;;
+    esac
+done
+
+if [[ "$(uname)" != "Darwin" ]]; then
+    echo -e "${RED}Error: this installer is macOS-only; Windows installs use the NSIS exe from the same release.${NC}"
+    exit 1
+fi
+
+if [[ "$(uname -m)" != "arm64" ]]; then
+    echo -e "${RED}Error: PorkCode desktop only ships an arm64 build and this Mac is $(uname -m).${NC}"
+    exit 1
+fi
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+echo -e "${MUTED}Downloading ${ASSET} from the ${TAG} release...${NC}"
+if ! curl -fL --retry 3 --progress-bar -o "${tmp}/${ASSET}" "${URL}"; then
+    echo -e "${RED}Error: could not download ${URL}. Has the ${TAG} release been published?${NC}"
+    exit 1
+fi
+
+mkdir -p "${tmp}/unpacked"
+ditto -x -k "${tmp}/${ASSET}" "${tmp}/unpacked"
+
+app_bundle=""
+for candidate in "${tmp}/unpacked"/*.app; do
+    if [[ -d "$candidate" ]]; then
+        app_bundle="$candidate"
+        break
+    fi
+done
+
+if [[ -z "$app_bundle" ]]; then
+    echo -e "${RED}Error: the release zip contained no .app bundle.${NC}"
+    exit 1
+fi
+
+# Gatekeeper only evaluates quarantined files. curl never sets the attribute;
+# this clears anything that survived packaging or an earlier browser download.
+xattr -dr com.apple.quarantine "$app_bundle" 2>/dev/null || true
+
+version="$(defaults read "${app_bundle}/Contents/Info" CFBundleShortVersionString 2>/dev/null || echo unknown)"
+
+if pgrep -x "$APP" >/dev/null 2>&1; then
+    echo -e "${MUTED}Quitting the running ${APP}...${NC}"
+    osascript -e 'with timeout of 15 seconds' -e "quit app \"${APP}\"" -e 'end timeout' 2>/dev/null || true
+    for _ in {1..15}; do
+        pgrep -x "$APP" >/dev/null 2>&1 || break
+        sleep 1
+    done
+    if pgrep -x "$APP" >/dev/null 2>&1; then
+        echo -e "${RED}Error: ${APP} is still running. Quit it and run the installer again.${NC}"
+        exit 1
+    fi
+fi
+
+# Replace an existing install where it lives; otherwise prefer /Applications
+# and fall back to ~/Applications when that is not writable.
+dest=""
+for dir in /Applications "$HOME/Applications"; do
+    if [[ -d "$dir/${APP}.app" ]]; then
+        dest="$dir"
+        break
+    fi
+done
+
+if [[ -z "$dest" ]]; then
+    if [[ -w /Applications ]]; then
+        dest=/Applications
+    else
+        dest="$HOME/Applications"
+        mkdir -p "$dest"
+    fi
+fi
+
+previous="$(defaults read "${dest}/${APP}.app/Contents/Info" CFBundleShortVersionString 2>/dev/null || true)"
+
+rm -rf "${dest}/${APP}.app"
+mv "$app_bundle" "${dest}/${APP}.app"
+
+if [[ -n "$previous" && "$previous" != "$version" ]]; then
+    echo -e "${GREEN}PorkCode updated ${previous} -> ${version} at ${dest}/${APP}.app${NC}"
+else
+    echo -e "${GREEN}PorkCode ${version} installed to ${dest}/${APP}.app${NC}"
+fi
+
+if $with_cli; then
+    bundled_cli="${dest}/${APP}.app/Contents/Resources/porkcode-cli"
+
+    if [[ ! -f "$bundled_cli" ]]; then
+        echo -e "${RED}Warning: no bundled CLI at ${bundled_cli}; skipping --with-cli.${NC}"
+    else
+        install_dir="$HOME/.porkcode/bin"
+        mkdir -p "$install_dir"
+
+        target="${install_dir}/porkcode"
+        tmp_target="${target}.new.$$"
+
+        cp "$bundled_cli" "$tmp_target"
+        chmod +x "$tmp_target"
+        xattr -d com.apple.quarantine "$tmp_target" 2>/dev/null || true
+        mv -f "$tmp_target" "$target"
+
+        echo -e "${GREEN}PorkCode CLI installed to $target${NC}"
+
+        path_line="export PATH=\"\$HOME/.porkcode/bin:\$PATH\""
+        marker="# added by PorkCode installer"
+
+        add_to_rc() {
+            local rc="$1"
+            if [[ -f "$rc" ]] && grep -qF "$marker" "$rc"; then
+                return
+            fi
+            printf '\n%s\n%s\n' "$marker" "$path_line" >> "$rc"
+            echo -e "${MUTED}Added ~/.porkcode/bin to PATH in $rc${NC}"
+        }
+
+        case "${SHELL:-}" in
+            */zsh) add_to_rc "$HOME/.zshrc" ;;
+            */bash) add_to_rc "$HOME/.bashrc" ;;
+            *)
+                # Without a recognizable shell, .profile covers most login shells.
+                add_to_rc "$HOME/.profile"
+                ;;
+        esac
+    fi
+fi
+
+if $launch; then
+    open "${dest}/${APP}.app"
+fi
+
+echo -e "${MUTED}Gatekeeper stays out of the way because the install never carries the quarantine attribute.${NC}"
+echo -e "${MUTED}macOS may still ask for microphone or folder access; a new build can re-ask because PorkCode is not notarized.${NC}"
