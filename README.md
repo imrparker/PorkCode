@@ -15,7 +15,7 @@ The rest is upstream OpenCode: the TUI, web UI, desktop app, agent loop, tools, 
 **Desktop app (macOS, Apple Silicon).** `install-desktop` downloads the latest `desktop-latest` release, clears the quarantine attribute so Gatekeeper never intercepts it, and installs `PorkCode.app` into `/Applications` (`~/Applications` when that isn't writable). Run it again any time to update:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/imrparker/PorkCode/develop/install-desktop | bash
+curl -fsSL https://raw.githubusercontent.com/imrparker/PorkCode/prod/install-desktop | bash
 ```
 
 Add `--with-cli` to also install the bundled CLI to `~/.porkcode/bin` and put it on your `PATH`; `--no-launch` skips opening the app. Builds are ad-hoc signed and not notarized, so macOS may ask for microphone or folder access the first time the app uses them, and a new build can ask again.
