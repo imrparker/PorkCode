@@ -102,11 +102,12 @@ xattr -dr com.apple.quarantine "$app_bundle" 2>/dev/null || true
 version="$(defaults read "${app_bundle}/Contents/Info" CFBundleShortVersionString 2>/dev/null || echo unknown)"
 
 # pgrep's process-name view does not reliably include PorkCode's main process on
-# current macOS builds, so detect through ps instead: the main process's comm is
-# the bundle executable path or the bare app name. Helpers, crashpad, and the CLI
-# daemon match neither form.
+# current macOS builds, so detect through ps instead. The main process's comm
+# appears as the bundle executable path — including translocated copies under
+# AppTranslocation and differently-named bundles like "PorkCode 2.app" — or the
+# bare app name. Helpers, crashpad, and the CLI daemon match none of the forms.
 app_pids() {
-    ps -axo pid,comm | awk -v app="$APP" 'index($0, app ".app/Contents/MacOS/" app) || $2 == app { print $1 }'
+    ps -axo pid,comm | awk -v app="$APP" 'index($0, app ".app/Contents/MacOS/" app) || $2 == app || $0 ~ ("\\/MacOS\\/" app "$") { print $1 }'
 }
 
 if [[ -n "$(app_pids)" ]]; then
