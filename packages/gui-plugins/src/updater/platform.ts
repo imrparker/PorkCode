@@ -1,8 +1,19 @@
-import { execFile } from "node:child_process"
+import { execFile, spawn } from "node:child_process"
+import { createHash } from "node:crypto"
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { promisify } from "node:util"
 import { app, autoUpdater, shell } from "electron"
 import pkg from "electron-updater"
 import { Effect } from "effect"
+import {
+  buildSwapScript,
+  bundlePathFromExecutable,
+  findAppBundleName,
+  isApplicationsInstall,
+  parseMacFeed,
+} from "./darwin"
 import type { Platform } from "./machine"
 
 const updateClient = pkg.autoUpdater
@@ -19,6 +30,8 @@ export const make = Effect.fn("Updater.platform")(function* (channel: string) {
   // The feed packaged builds check, named after the channel the same way electron-builder publishes it.
   const feedUrl = new URL(`https://github.com/imrparker/PorkCode/releases/download/desktop-${feedChannel}/`)
   const runFork = Effect.runForkWith(yield* Effect.context())
+  // Where darwin staging leaves the verified bundle; the swap helper consumes it after the app quits.
+  const staging: { dir?: string; bundle?: string } = {}
   updateClient.logger = {
     info: (...args) => runFork(Effect.logInfo(...args)),
     warn: (...args) => runFork(Effect.logWarning(...args)),
@@ -46,10 +59,15 @@ export const make = Effect.fn("Updater.platform")(function* (channel: string) {
         if (!result?.isUpdateAvailable) return undefined
         const files = result.updateInfo.files
 
-        // Fork builds carry no Developer ID, and Squirrel.Mac refuses to install an update whose signature it cannot
-        // verify against the running app, so macOS offers the release download in the browser instead of restarting
-        // into it. Return restart mode when code signing lands.
         if (process.platform === "darwin") {
+          // An install under an Applications directory updates in place: staging downloads and verifies the zip and
+          // the swap helper replaces the bundle after quit, so Squirrel.Mac's signature check never applies. A
+          // translocated or renamed copy — a quarantined launch from Downloads — keeps the browser fallback.
+          const bundle = bundlePathFromExecutable(app.getPath("exe"))
+
+          if (bundle && isApplicationsInstall(bundle, app.getPath("home")))
+            return { mode: "restart", version: result.updateInfo.version } as const
+
           const download = files.find((file) => file.url.endsWith(".zip")) ?? files[0]
 
           if (!download) throw new Error(`Update ${result.updateInfo.version} offers no downloadable file`)
@@ -79,49 +97,76 @@ export const make = Effect.fn("Updater.platform")(function* (channel: string) {
       },
       catch: (error) => error,
     }),
-    stageUpdate,
-    installAndRestart,
-    // The browser opens the macOS release download; other platforms' checks return restart mode and never reach this.
+    stageUpdate: (options: { readonly differential: boolean }) =>
+      process.platform === "darwin" ? stageDarwinUpdate(feedUrl, staging) : stageUpdate(options),
+    installAndRestart:
+      process.platform === "darwin" ? installAndRestartDarwin(staging) : squirrelInstallAndRestart,
+    // The browser opens the macOS release download for installs outside an Applications directory; every other
+    // check returns restart mode and never reaches this.
     externalInstall: (url) => Effect.tryPromise({ try: () => shell.openExternal(url), catch: (error) => error }),
   } satisfies Platform
 })
 
 function stageUpdate(options: { readonly differential: boolean }) {
-  if (process.platform !== "darwin")
-    return Effect.tryPromise({
-      try: () => {
-        // Only the NSIS cache goes stale: macOS refreshes its cached zip with every download and AppImage reads the
-        // blockmap embedded in the running file. An emulated x64 install updates to the ARM64 installer, which cannot
-        // be patched from the cached x64 one.
-        updateClient.disableDifferentialDownload =
-          process.platform === "win32" && (!options.differential || app.runningUnderARM64Translation)
+  return Effect.tryPromise({
+    try: () => {
+      // Only the NSIS cache goes stale: macOS refreshes its cached zip with every download and AppImage reads the
+      // blockmap embedded in the running file. An emulated x64 install updates to the ARM64 installer, which cannot
+      // be patched from the cached x64 one.
+      updateClient.disableDifferentialDownload =
+        process.platform === "win32" && (!options.differential || app.runningUnderARM64Translation)
 
-        return updateClient.downloadUpdate()
-      },
-      catch: (error) => error,
-    }).pipe(Effect.flatMap(unpackInstaller))
+      return updateClient.downloadUpdate()
+    },
+    catch: (error) => error,
+  }).pipe(Effect.flatMap(unpackInstaller))
+}
 
-  return Effect.callback<void, Error>((resume) => {
-    const cleanup = () => {
-      autoUpdater.removeListener("update-downloaded", complete)
-      updateClient.removeListener("error", fail)
-    }
+// Downloads the mac feed's artifact, verifies its sha512 before anything becomes an installable bundle, unpacks
+// it, and clears the quarantine attribute Gatekeeper keys on. A re-stage replaces the previous one.
+function stageDarwinUpdate(feedUrl: URL, staging: { dir?: string; bundle?: string }) {
+  return Effect.tryPromise({
+    try: async () => {
+      const feed = await fetch(new URL("latest-mac.yml", feedUrl))
 
-    const complete = () => {
-      cleanup()
-      resume(Effect.void)
-    }
+      if (!feed.ok) throw new Error(`The update feed request failed with ${feed.status}`)
 
-    const fail = (error: Error) => {
-      cleanup()
-      resume(Effect.fail(error))
-    }
+      const artifact = parseMacFeed(await feed.text())
 
-    autoUpdater.once("update-downloaded", complete)
-    updateClient.once("error", fail)
-    void updateClient.downloadUpdate().catch(fail)
+      if (!artifact) throw new Error("The macOS update feed lists no artifact")
 
-    return Effect.sync(cleanup)
+      if (staging.dir) await rm(staging.dir, { recursive: true, force: true })
+
+      const dir = await mkdtemp(join(tmpdir(), "porkcode-update-"))
+
+      // Recorded before the download so a failed attempt still gets cleaned up by the next one.
+      staging.dir = dir
+
+      const response = await fetch(artifact.url)
+
+      if (!response.ok) throw new Error(`The update download failed with ${response.status}`)
+
+      const bytes = Buffer.from(await response.arrayBuffer())
+
+      if (createHash("sha512").update(bytes).digest("base64") !== artifact.sha512)
+        throw new Error("The downloaded update failed its sha512 check")
+
+      const zip = join(dir, "artifact.zip")
+
+      await writeFile(zip, bytes)
+      await execFileAsync("ditto", ["-x", "-k", zip, dir])
+
+      const name = findAppBundleName(await readdir(dir))
+
+      if (!name) throw new Error("The update archive held no app bundle")
+
+      const bundle = join(dir, name)
+
+      await execFileAsync("xattr", ["-dr", "com.apple.quarantine", bundle]).catch(() => {})
+
+      staging.bundle = bundle
+    },
+    catch: (error) => error,
   })
 }
 
@@ -146,7 +191,32 @@ function unpackInstaller(files: string[]) {
   )
 }
 
-const installAndRestart = Effect.callback<void, Error>((resume) => {
+// Runs the swap helper detached — it outlives the quit — then quits into it. The helper waits for the app to be
+// gone before touching the bundle and aborts if it never is, so a blocked quit cannot half-swap the install.
+function installAndRestartDarwin(staging: { dir?: string; bundle?: string }) {
+  return Effect.tryPromise({
+    try: async () => {
+      if (!staging.dir || !staging.bundle) throw new Error("The update is not staged")
+
+      const bundle = bundlePathFromExecutable(app.getPath("exe"))
+
+      if (!bundle) throw new Error("The running app bundle cannot be resolved")
+
+      const script = join(tmpdir(), `porkcode-update-swap-${process.pid}.sh`)
+
+      await writeFile(
+        script,
+        buildSwapScript({ pid: process.pid, bundle, staged: staging.bundle, stagingDir: staging.dir }),
+      )
+
+      spawn("/bin/bash", [script], { detached: true, stdio: "ignore" }).unref()
+      app.quit()
+    },
+    catch: (error) => error,
+  })
+}
+
+const squirrelInstallAndRestart = Effect.callback<void, Error>((resume) => {
   const cleanup = () => {
     autoUpdater.removeListener("before-quit-for-update", started)
     updateClient.removeListener("error", fail)
