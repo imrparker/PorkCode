@@ -196,6 +196,8 @@ export interface ConnectOptions {
   readonly clientInfo?: Implementation
   /** False declares no roots and leaves `roots/list` unanswered, for a connection no one directory owns. */
   readonly roots?: boolean
+  /** Host env for host-plane stdio spawns (allowlist-filtered); absent for remote planes. */
+  readonly hostEnvironment?: Record<string, string | undefined>
 }
 
 /**
@@ -335,6 +337,8 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
           ...(command === "opencode" ? { BUN_BE_BUN: "1" } : {}),
           ...config.environment,
         },
+        fullEnv: config.fullEnv === true,
+        hostEnvironment: options.hostEnvironment,
       })
       return yield* initialize(transport)
     }

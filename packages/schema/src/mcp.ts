@@ -30,6 +30,10 @@ export class LocalConfig extends Schema.Class<LocalConfig>("Mcp.LocalConfig")({
     description: "Working directory for the MCP server process. Relative paths resolve from the workspace directory.",
   }),
   environment: Schema.Record(Schema.String, Schema.String).pipe(optional),
+  fullEnv: Schema.Boolean.pipe(optional).annotate({
+    description:
+      "Spawn with the execution plane's entire environment instead of the conservative allowlist (PATH, HOME, USER, locale, temporary-directory, XDG and proxy variables) merged with `environment`. Defaults to false.",
+  }),
   disabled: Schema.Boolean.pipe(optional),
   codemode: Schema.Boolean.pipe(optional).annotate({
     description: "Expose this server's tools through Code Mode. Defaults to true.",

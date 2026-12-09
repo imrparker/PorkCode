@@ -5,7 +5,7 @@ import { Environment } from "@opencode/core/environment/index"
 import { McpStdio } from "@opencode/core/mcp/stdio"
 import { Global } from "@opencode/util/global"
 import { Deferred, Effect, Layer, Sink, Stream } from "effect"
-import { ChildProcessSpawner } from "effect/process"
+import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { ExitCode, makeHandle, ProcessId } from "effect/process/ChildProcessSpawner"
 
 const encoder = new TextEncoder()
@@ -141,3 +141,108 @@ async function read(output: ReadonlyArray<Uint8Array>, options?: { open: boolean
 
   return { messages, errors }
 }
+
+async function captureSpawn(options: {
+  environment: Record<string, string>
+  fullEnv?: boolean
+  hostEnvironment?: Record<string, string | undefined>
+}) {
+  const spawns: Array<ChildProcess.Command> = []
+  const environment = Layer.succeed(
+    Environment.Service,
+    Environment.Service.of({
+      files: Environment.makeFiles(Environment.makeMemoryDriver()),
+      spawner: ChildProcessSpawner.make((command) => {
+        spawns.push(command)
+        return Effect.succeed(
+          makeHandle({
+            pid: ProcessId(1),
+            exitCode: Effect.succeed(ExitCode(0)),
+            isRunning: Effect.succeed(false),
+            kill: () => Effect.void,
+            stdin: Sink.drain,
+            stdout: Stream.empty,
+            stderr: Stream.empty,
+            all: Stream.empty,
+            getInputFd: () => Sink.drain,
+            getOutputFd: () => Stream.empty,
+            unref: Effect.succeed(Effect.void),
+          }),
+        )
+      }),
+    }),
+  )
+
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const transport = yield* McpStdio.make({
+          server: "env-probe",
+          command: "unused",
+          args: [],
+          cwd: import.meta.dir,
+          ...options,
+        })
+        yield* Effect.promise(() => transport.start())
+        yield* Effect.promise(() => transport.close())
+      }).pipe(Effect.provide(environment)),
+    ),
+  )
+
+  const command = spawns[0]
+  if (!command || !ChildProcess.isStandardCommand(command)) throw new Error("Expected a standard process command")
+  return command.options
+}
+
+test("hands stdio servers the allowlisted environment plus declared variables, not the host's secrets", async () => {
+  const options = await captureSpawn({
+    environment: { DECLARED: "1", PATH: "/declared/bin" },
+    hostEnvironment: {
+      PATH: "/usr/bin:/bin",
+      HOME: "/home/test",
+      LOGNAME: "tester",
+      LANG: "en_US.UTF-8",
+      LC_ALL: "C",
+      XDG_CACHE_HOME: "/home/test/.cache",
+      HTTPS_PROXY: "http://proxy:8080",
+      http_proxy: "http://proxy:8080",
+      SECRET_FOO: "not-for-you",
+      ANTHROPIC_API_KEY: "sk-secret",
+    },
+  })
+
+  expect(options.extendEnv).toBe(false)
+  expect(options.env).toMatchObject({ PATH: "/declared/bin", HOME: "/home/test", DECLARED: "1" })
+  expect(Object.keys(options.env ?? {}).sort()).toEqual([
+    "DECLARED",
+    "HOME",
+    "HTTPS_PROXY",
+    "LANG",
+    "LC_ALL",
+    "LOGNAME",
+    "PATH",
+    "XDG_CACHE_HOME",
+    "http_proxy",
+  ])
+})
+
+test("restores full environment passthrough with fullEnv", async () => {
+  const options = await captureSpawn({
+    environment: { DECLARED: "1" },
+    fullEnv: true,
+    hostEnvironment: { PATH: "/usr/bin:/bin", SECRET_FOO: "not-for-you" },
+  })
+
+  expect(options.extendEnv).toBe(true)
+  expect(options.env).toEqual({ DECLARED: "1" })
+})
+
+test("keeps the spawner-side environment merge when the execution plane is not the host", async () => {
+  const options = await captureSpawn({
+    environment: { DECLARED: "1" },
+    hostEnvironment: undefined,
+  })
+
+  expect(options.extendEnv).toBe(true)
+  expect(options.env).toEqual({ DECLARED: "1" })
+})
