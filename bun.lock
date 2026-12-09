@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "opencode",
+      "name": "porkcode",
       "dependencies": {
         "@opencode/plugin": "workspace:*",
         "@opencode/script": "workspace:*",
@@ -427,17 +427,6 @@
         "@typescript/native": "catalog:",
       },
     },
-    "packages/nav-menus": {
-      "name": "@opencode/nav-menus",
-      "version": "0.0.0",
-      "devDependencies": {
-        "@happy-dom/global-registrator": "20.0.11",
-        "@types/bun": "catalog:",
-        "@typescript/native": "catalog:",
-        "happy-dom": "20.11.1",
-        "typescript": "catalog:",
-      },
-    },
     "packages/patchmark": {
       "name": "@opencode/patchmark",
       "version": "0.0.1",
@@ -816,7 +805,6 @@
     "@kobalte/core": "0.13.13",
     "@lydell/node-pty": "1.2.0-beta.12",
     "@npmcli/arborist": "9.4.0",
-    "@octokit/rest": "22.0.0",
     "@opentui/core": "0.8.1",
     "@opentui/keymap": "0.8.1",
     "@opentui/solid": "0.8.1",
@@ -1448,8 +1436,6 @@
     "@opencode/latex": ["@opencode/latex@workspace:packages/latex"],
 
     "@opencode/merman": ["@opencode/merman@workspace:packages/merman"],
-
-    "@opencode/nav-menus": ["@opencode/nav-menus@workspace:packages/nav-menus"],
 
     "@opencode/patchmark": ["@opencode/patchmark@workspace:packages/patchmark"],
 

@@ -43,6 +43,9 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Check patches
+        run: bun script/check-patches.ts
+
       - name: Configure git identity
         run: |
           # Repository tests commit as themselves; core and cli replace HOME, so this only reaches the rest.
