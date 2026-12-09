@@ -107,9 +107,46 @@ const redirected = (request: Init, status: number, from: string, to: URL): Init 
   }
 }
 
+// Same ceiling as the webfetch tool — an unbounded body OOMs the whole server. Not reusing
+// collectBoundedResponseBody: it reads an effect HttpClientResponse, not this web Response.
+export const MAX_RESPONSE_BYTES = 5 * 1024 * 1024
+
+const tooLarge = () => new Error(`Response too large (exceeds ${MAX_RESPONSE_BYTES} byte limit)`)
+
+const readBody = async (response: Response) => {
+  const declared = Number.parseInt(response.headers.get("content-length") ?? "", 10)
+  if (Number.isSafeInteger(declared) && declared >= 0 && declared > MAX_RESPONSE_BYTES) throw tooLarge()
+  if (response.body === null) return new Uint8Array()
+  const reader = response.body.getReader()
+  const chunks: Array<Uint8Array<ArrayBuffer>> = []
+  let size = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (value === undefined) continue
+      size += value.byteLength
+      if (size > MAX_RESPONSE_BYTES) throw tooLarge()
+      chunks.push(value)
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => undefined)
+    throw error
+  } finally {
+    reader.releaseLock()
+  }
+  const bytes = new Uint8Array(size)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return bytes
+}
+
 const read = async (result: { response: Response; url: string; redirects: number }) => {
   const response = result.response
-  const bytes = await response.bytes()
+  const bytes = await readBody(response)
   const headers = Object.fromEntries(response.headers)
   const text = () => new TextDecoder().decode(bytes)
   return {

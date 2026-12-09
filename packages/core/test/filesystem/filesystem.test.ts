@@ -206,6 +206,132 @@ describe("FSUtil", () => {
     )
   })
 
+  describe("writeAtomic", () => {
+    it(
+      "creates parent directories and writes string content without leftovers",
+      Effect.gen(function* () {
+        const fs = yield* FSUtil.Service
+        const filesys = yield* FileSystem.FileSystem
+        const tmp = yield* filesys.makeTempDirectoryScoped()
+        const file = path.join(tmp, "deep", "nested", "file.txt")
+
+        yield* fs.writeAtomic(file, "hello")
+
+        expect(yield* filesys.readFileString(file)).toBe("hello")
+        expect((yield* filesys.readDirectory(path.dirname(file))).toSorted()).toEqual(["file.txt"])
+      }),
+    )
+
+    it(
+      "writes Uint8Array content",
+      Effect.gen(function* () {
+        const fs = yield* FSUtil.Service
+        const filesys = yield* FileSystem.FileSystem
+        const tmp = yield* filesys.makeTempDirectoryScoped()
+        const file = path.join(tmp, "binary.bin")
+        const content = new Uint8Array([0x00, 0x01, 0x02, 0x03])
+
+        yield* fs.writeAtomic(file, content)
+
+        expect(new Uint8Array(yield* filesys.readFile(file))).toEqual(content)
+      }),
+    )
+
+    it(
+      "applies the given mode",
+      Effect.gen(function* () {
+        // Windows does not carry POSIX mode bits through stat.
+        if (process.platform === "win32") return
+        const fs = yield* FSUtil.Service
+        const filesys = yield* FileSystem.FileSystem
+        const tmp = yield* filesys.makeTempDirectoryScoped()
+        const file = path.join(tmp, "secret.jsonc")
+
+        yield* fs.writeAtomic(file, "hello", 0o600)
+
+        expect((yield* filesys.stat(file)).mode & 0o777).toBe(0o600)
+      }),
+    )
+
+    it(
+      "preserves the existing file's mode",
+      Effect.gen(function* () {
+        // Windows does not carry POSIX mode bits through stat.
+        if (process.platform === "win32") return
+        const fs = yield* FSUtil.Service
+        const filesys = yield* FileSystem.FileSystem
+        const tmp = yield* filesys.makeTempDirectoryScoped()
+        const file = path.join(tmp, "config.jsonc")
+        yield* filesys.writeFileString(file, "original")
+        yield* filesys.chmod(file, 0o600)
+
+        yield* fs.writeAtomic(file, "updated")
+
+        expect(yield* filesys.readFileString(file)).toBe("updated")
+        expect((yield* filesys.stat(file)).mode & 0o777).toBe(0o600)
+      }),
+    )
+
+    it(
+      "leaves the original file intact when the write fails",
+      Effect.gen(function* () {
+        // Windows chmod on directories does not deny writes; this failure is POSIX-only.
+        if (process.platform === "win32") return
+        const fs = yield* FSUtil.Service
+        const filesys = yield* FileSystem.FileSystem
+        const tmp = yield* filesys.makeTempDirectoryScoped()
+        const directory = path.join(tmp, "locked")
+        yield* filesys.makeDirectory(directory)
+        const file = path.join(directory, "config.jsonc")
+        yield* filesys.writeFileString(file, "original")
+        yield* filesys.chmod(directory, 0o500)
+
+        const outcome = yield* fs.writeAtomic(file, "corrupted").pipe(Effect.result)
+
+        yield* filesys.chmod(directory, 0o700)
+        expect(outcome._tag).toBe("Failure")
+        expect(yield* filesys.readFileString(file)).toBe("original")
+        expect((yield* filesys.readDirectory(directory)).toSorted()).toEqual(["config.jsonc"])
+      }),
+    )
+
+    it(
+      "replaces a read-only target through rename",
+      Effect.gen(function* () {
+        if (process.platform === "win32") return
+        const fs = yield* FSUtil.Service
+        const filesys = yield* FileSystem.FileSystem
+        const tmp = yield* filesys.makeTempDirectoryScoped()
+        const file = path.join(tmp, "config.jsonc")
+        yield* filesys.writeFileString(file, "original")
+        yield* filesys.chmod(file, 0o400)
+
+        yield* fs.writeAtomic(file, "replaced")
+
+        expect(yield* filesys.readFileString(file)).toBe("replaced")
+        expect((yield* filesys.stat(file)).mode & 0o777).toBe(0o400)
+      }),
+    )
+
+    it(
+      "cleans the staging file when the rename fails",
+      Effect.gen(function* () {
+        const fs = yield* FSUtil.Service
+        const filesys = yield* FileSystem.FileSystem
+        const tmp = yield* filesys.makeTempDirectoryScoped()
+        const directory = path.join(tmp, "target")
+        yield* filesys.makeDirectory(directory)
+        yield* filesys.writeFileString(path.join(directory, "inside.txt"), "keep")
+
+        const outcome = yield* fs.writeAtomic(directory, "data").pipe(Effect.result)
+
+        expect(outcome._tag).toBe("Failure")
+        expect(yield* filesys.readFileString(path.join(directory, "inside.txt"))).toBe("keep")
+        expect((yield* filesys.readDirectory(tmp)).toSorted()).toEqual(["target"])
+      }),
+    )
+  })
+
   describe("findUp", () => {
     it(
       "finds target in start directory",

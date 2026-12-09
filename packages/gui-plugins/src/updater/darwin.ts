@@ -40,10 +40,56 @@ export function parseMacFeed(yml: string): { url: string; sha512: string } | und
   return { url, sha512 }
 }
 
+/** Seconds the swap helper waits for the running app to quit before it aborts and touches nothing. */
+export const QUIT_TIMEOUT_SECONDS = 30
+
+/**
+ * The directory entry a swap parks the bundle it replaces. It outlives the swap on purpose:
+ * a power loss mid-swap or a bundle that won't launch leaves the previous install one `mv` away.
+ * The next update collects it.
+ */
+export const BACKUP_NAME = ".PorkCode-update-old"
+
+/** Where the swap of `bundle` parks the bundle it replaces. */
+export function backupPath(bundle: string): string {
+  const slash = bundle.lastIndexOf("/")
+
+  return slash === -1 ? BACKUP_NAME : `${bundle.slice(0, slash + 1)}${BACKUP_NAME}`
+}
+
+/** One decision the swap helper carries out. */
+export type SwapStep =
+  | { readonly kind: "wait"; readonly pid: number; readonly seconds: number }
+  | { readonly kind: "require"; readonly path: string }
+  | { readonly kind: "delete"; readonly path: string }
+  | { readonly kind: "move"; readonly from: string; readonly to: string; readonly skipWhenMissing: boolean }
+  | { readonly kind: "launch"; readonly path: string }
+
+/** What a swap does, in order, as data — the generated script is only a rendering of these decisions. */
+export function swapPlan(input: {
+  pid: number
+  bundle: string
+  staged: string
+  stagingDir: string
+}): Array<SwapStep> {
+  const backup = backupPath(input.bundle)
+
+  return [
+    { kind: "wait", pid: input.pid, seconds: QUIT_TIMEOUT_SECONDS },
+    { kind: "require", path: input.staged },
+    // The *previous* swap's backup goes first; the one created below is never deleted here.
+    { kind: "delete", path: backup },
+    { kind: "move", from: input.bundle, to: backup, skipWhenMissing: true },
+    { kind: "move", from: input.staged, to: input.bundle, skipWhenMissing: false },
+    { kind: "delete", path: input.stagingDir },
+    { kind: "launch", path: input.bundle },
+  ]
+}
+
 /**
  * The detached helper that finishes an in-place update: waits for the running app to exit, replaces its bundle
- * with the staged one, relaunches, and cleans up. Aborts without touching anything when the app outlives the
- * wait or the staged bundle vanished, so a failed update never leaves the install half-swapped.
+ * with the staged one, and relaunches. Aborts without touching anything when the app outlives the wait or the
+ * staged bundle vanished, so a failed update never leaves the install half-swapped.
  */
 export function buildSwapScript(input: {
   pid: number
@@ -51,28 +97,38 @@ export function buildSwapScript(input: {
   staged: string
   stagingDir: string
 }): string {
-  return `#!/bin/bash
-set -eu
-# PorkCode in-place update helper; the updater generates and runs this detached, then quits.
-deadline=$((SECONDS + 30))
-while kill -0 ${input.pid} 2>/dev/null; do
+  return [
+    "#!/bin/bash",
+    "set -eu",
+    "# PorkCode in-place update helper; the updater generates and runs this detached, then quits.",
+    ...swapPlan(input).map(renderSwapStep),
+    "",
+  ].join("\n")
+}
+
+function renderSwapStep(step: SwapStep): string {
+  switch (step.kind) {
+    case "wait":
+      return `deadline=$((SECONDS + ${step.seconds}))
+while kill -0 ${step.pid} 2>/dev/null; do
   if [ "$SECONDS" -ge "$deadline" ]; then
     echo "PorkCode did not quit in time; update aborted" >&2
     exit 1
   fi
   sleep 0.5
-done
-if [ ! -d ${shellQuote(input.staged)} ]; then
+done`
+    case "require":
+      return `if [ ! -d ${shellQuote(step.path)} ]; then
   echo "the staged update is missing; update aborted" >&2
   exit 1
-fi
-dest="$(dirname ${shellQuote(input.bundle)})"
-trash="$dest/.PorkCode-update-old"
-rm -rf "$trash"
-if [ -d ${shellQuote(input.bundle)} ]; then mv ${shellQuote(input.bundle)} "$trash"; fi
-mv ${shellQuote(input.staged)} ${shellQuote(input.bundle)}
-rm -rf "$trash"
-rm -rf ${shellQuote(input.stagingDir)}
-open ${shellQuote(input.bundle)}
-`
+fi`
+    case "delete":
+      return `rm -rf ${shellQuote(step.path)}`
+    case "move":
+      return step.skipWhenMissing
+        ? `if [ -d ${shellQuote(step.from)} ]; then mv ${shellQuote(step.from)} ${shellQuote(step.to)}; fi`
+        : `mv ${shellQuote(step.from)} ${shellQuote(step.to)}`
+    case "launch":
+      return `open ${shellQuote(step.path)}`
+  }
 }

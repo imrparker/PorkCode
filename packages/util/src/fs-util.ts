@@ -1,7 +1,8 @@
 import path, { dirname, isAbsolute, join, relative, sep } from "path"
 import { realpathSync } from "fs"
+import { randomBytes } from "crypto"
 import { lookup } from "mime-types"
-import { Context, Effect, FileSystem, Layer, Schema } from "effect"
+import { Context, Effect, FileSystem, Layer, Option, Schema } from "effect"
 import type { PlatformError } from "effect/PlatformError"
 import { Glob } from "./glob.js"
 import { makeGlobalNode } from "./effect/app-node.js"
@@ -39,6 +40,11 @@ export namespace FSUtil {
     readonly writeJson: (path: string, data: unknown, mode?: number) => Effect.Effect<void, Error>
     readonly ensureDir: (path: string) => Effect.Effect<void, Error>
     readonly writeWithDirs: (path: string, content: string | Uint8Array, mode?: number) => Effect.Effect<void, Error>
+    /**
+     * Like `writeWithDirs`, but stages in the target directory and renames, so a mid-write
+     * failure never exposes a partial file. Omitted mode keeps the existing file's mode.
+     */
+    readonly writeAtomic: (path: string, content: string | Uint8Array, mode?: number) => Effect.Effect<void, Error>
     readonly resolve: (path: string) => Effect.Effect<string>
     readonly findUp: (target: string, start: string, stop?: string) => Effect.Effect<string[], Error>
     readonly up: (options: UpOptions) => Effect.Effect<string[], Error>
@@ -138,6 +144,45 @@ export namespace FSUtil {
         if (mode) yield* fs.chmod(path, mode)
       })
 
+      const writeAtomic = Effect.fn("FileSystem.writeAtomic")(function* (
+        path: string,
+        content: string | Uint8Array,
+        mode?: number,
+      ) {
+        // Same-directory staging keeps the rename on one filesystem; the random suffix avoids writer collisions.
+        const temporary = `${path}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`
+        const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content
+        const write = Effect.gen(function* () {
+          const file = yield* fs.open(temporary, { flag: "w" })
+          yield* file.writeAll(bytes)
+          yield* file.sync
+          if (mode) yield* fs.chmod(temporary, mode)
+          else {
+            // Rename replaces the inode: carry the existing mode over, or a tightened config regains the umask default.
+            const info = yield* fs.stat(path).pipe(Effect.option)
+            if (Option.isSome(info)) yield* fs.chmod(temporary, info.value.mode & 0o7777)
+          }
+        })
+        // Release must run on failure or interruption (a mid-write failure leaves a staging file); after a successful rename it is a no-op.
+        const stage = Effect.scoped(
+          write.pipe(
+            Effect.catchIf(
+              (error) => error.reason._tag === "NotFound",
+              () =>
+                Effect.gen(function* () {
+                  yield* fs.makeDirectory(dirname(path), { recursive: true })
+                  yield* write
+                }),
+            ),
+          ),
+        ).pipe(Effect.andThen(() => fs.rename(temporary, path)))
+        yield* Effect.acquireUseRelease(
+          Effect.void,
+          () => stage,
+          () => fs.remove(temporary, { force: true }).pipe(Effect.ignore),
+        )
+      })
+
       const scan = Effect.fn("FileSystem.scan")(function* (pattern: string, options?: Glob.Options) {
         return yield* Effect.tryPromise({
           try: () => Glob.scan(pattern, options),
@@ -201,6 +246,7 @@ export namespace FSUtil {
         writeJson,
         ensureDir,
         writeWithDirs,
+        writeAtomic,
         findUp,
         up,
         globUp,
