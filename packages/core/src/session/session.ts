@@ -137,6 +137,9 @@ export const make = Effect.fn("Session.make")(function* () {
     yield* get(sessionID)
     return yield* admission.list(sessionID)
   })
+  // RevertEvent.Committed deletes inbox rows past the boundary, so the commit takes the inbox lock promote holds.
+  const commitRevert = (session: SessionSchema.Info) =>
+    SessionInbox.serialized(session.id, SessionRevert.commit(bus, session))
   const cancelInbox = Effect.fn("Session.cancelInbox")(
     (sessionID: SessionSchema.ID, inboxID: SessionMessage.ID) => mutatePending(sessionID, inboxID, admission.cancel),
     Effect.uninterruptible,
@@ -170,7 +173,7 @@ export const make = Effect.fn("Session.make")(function* () {
           return yield* Effect.gen(function* () {
             const item = yield* restore(SessionPrompt.prepare({ session, messageID, input }))
             // Commit a staged revert only after preparation succeeds, before admitting new work.
-            if (session.revert) yield* SessionRevert.commit(bus, session)
+            if (session.revert) yield* commitRevert(session)
             return yield* admission.admit({
               id: messageID,
               sessionID: session.id,
@@ -261,7 +264,7 @@ export const make = Effect.fn("Session.make")(function* () {
     input: { id?: SessionMessage.ID; delivery?: SessionInbox.Delivery },
   ) {
     const session = yield* get(sessionID)
-    if (session.revert) yield* SessionRevert.commit(bus, session)
+    if (session.revert) yield* commitRevert(session)
     const inputID = input.id ?? SessionMessage.ID.create()
     const admitted = yield* admission
       .admitCompaction({
@@ -327,7 +330,12 @@ export const make = Effect.fn("Session.make")(function* () {
   )
   const interrupt = Effect.fn("Session.interrupt")(
     (sessionID: SessionSchema.ID, options?: { readonly resume?: boolean }) =>
-      Effect.uninterruptible(execution.interrupt(sessionID, options)),
+      Effect.uninterruptible(
+        Effect.gen(function* () {
+          yield* get(sessionID)
+          return yield* execution.interrupt(sessionID, options)
+        }),
+      ),
   )
   const stage = Effect.fn("Session.revert.stage")(function* (
     sessionID: SessionSchema.ID,
@@ -353,7 +361,7 @@ export const make = Effect.fn("Session.make")(function* () {
   const commit = Effect.fn("Session.revert.commit")(function* (sessionID: SessionSchema.ID) {
     const session = yield* get(sessionID)
     if (yield* execution.isActive(sessionID)) return yield* new BusyError({ sessionID })
-    return yield* SessionRevert.commit(bus, session)
+    return yield* commitRevert(session)
   })
   const revert = { stage, clear, commit }
   const operations = {

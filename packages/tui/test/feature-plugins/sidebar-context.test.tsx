@@ -9,6 +9,20 @@ function context(options?: { cost?: number; tokens?: number }) {
   const color = RGBA.fromInts(200, 200, 200)
   return {
     theme: { text: { base: color, muted: color } },
+    client: {
+      experimental: {
+        pricing: {
+          // The SDK client unwraps the response envelope, so the component sees WhatIf directly.
+          whatIf: () =>
+            Promise.resolve({
+              asOf: 0,
+              steps: 0,
+              tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+              comparisons: [],
+            }),
+        },
+      },
+    },
     data: {
       session: {
         get: () => ({ location: { directory: "/workspace" } }),

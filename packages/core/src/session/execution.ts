@@ -50,6 +50,29 @@ export function terminal(exit: Exit.Exit<void, SessionRunner.RunError>, reason?:
   return { type: "failed" as const, error: toSessionError(Cause.squash(exit.cause)) }
 }
 
+// Removal fence: `Session.remove` holds this until its last durable write, so an input admitted
+// in that window starts no execution and publishes nothing against the Session being deleted.
+// The count lets overlapping removals of one Session each hold the fence until they finish.
+const removing = new Map<SessionSchema.ID, number>()
+
+/** Runs `effect` fenced against execution for `sessionID`: wakes and resumes no-op, drains settle without running. */
+export const fenced = <A, E, R>(
+  sessionID: SessionSchema.ID,
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> =>
+  Effect.suspend(() => {
+    removing.set(sessionID, (removing.get(sessionID) ?? 0) + 1)
+    return effect.pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          const held = (removing.get(sessionID) ?? 1) - 1
+          if (held > 0) removing.set(sessionID, held)
+          else removing.delete(sessionID)
+        }),
+      ),
+    )
+  })
+
 /** Process-local execution: drains run in this process using the selected instance. */
 export const layer = Layer.effect(
   Service,
@@ -88,6 +111,7 @@ export const layer = Layer.effect(
       promotable: SessionInbox.Promotable = "input",
       stepped = false,
     ): Effect.fn.Return<void, SessionRunner.RunError> {
+      if (removing.has(sessionID)) return
       const session = yield* store.get(sessionID)
       if (!session) return yield* Effect.die(new Error(`Session not found: ${sessionID}`))
       const result = yield* SessionRunner.Service.use((runner) =>
@@ -145,6 +169,9 @@ export const layer = Layer.effect(
         ),
     })
 
+    const wakeFenced = (sessionID: SessionSchema.ID, scope: SessionInbox.Promotable = "input") =>
+      Effect.suspend(() => (removing.has(sessionID) ? Effect.void : coordinator.wake(sessionID, scope)))
+
     return Service.of({
       active: coordinator.active,
       isActive: coordinator.isActive,
@@ -163,11 +190,12 @@ export const layer = Layer.effect(
           const next = yield* SessionInbox.nextPromotable(db, sessionID, "input")
           if (next === undefined) return interrupted
           if (next.delivery === "steer" || next.type === "compaction" || next.type === "move")
-            yield* coordinator.wake(sessionID, "steer")
+            yield* wakeFenced(sessionID, "steer")
           return interrupted
         }),
-      resume: coordinator.run,
-      wake: coordinator.wake,
+      resume: (sessionID) =>
+        Effect.suspend(() => (removing.has(sessionID) ? Effect.void : coordinator.run(sessionID))),
+      wake: (sessionID) => wakeFenced(sessionID),
       awaitIdle: coordinator.awaitIdle,
     })
   }),

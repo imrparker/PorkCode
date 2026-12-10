@@ -33,6 +33,7 @@ target
 packages/cli/.bun-cache/
 opencode-dev
 RELEASE_REVIEW.md
+FIX-PLAN.md
 logs/
 *.bun-build
 tsconfig.tsbuildinfo

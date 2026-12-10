@@ -73,12 +73,24 @@ export function applyOnly(db: Database, input: Migration[]) {
         )).some((column) => column.name === "name")
 
         if (named) {
-          yield* db.run(sql`
-            INSERT OR IGNORE INTO ${sql.identifier("migration")} (id, time_completed)
-            SELECT name, ${Date.now()}
-            FROM ${sql.identifier("__drizzle_migrations")}
-            WHERE name IS NOT NULL
-          `)
+          const names = (yield* db.all<{ name: string }>(
+            sql`SELECT name FROM ${sql.identifier("__drizzle_migrations")} WHERE name IS NOT NULL`,
+          )).map((row) => row.name)
+          for (const name of names) {
+            const migration = resolveLegacyMigration(input, name)
+            // Seeding unmatched names verbatim would replay them boot-fatal; skipping is safe for names a fork removed.
+            if (!migration) {
+              yield* Effect.logWarning("legacy migration name does not match any known migration", {
+                name,
+                knownMigrations: input.length,
+              })
+              continue
+            }
+            yield* db.run(sql`
+              INSERT OR IGNORE INTO ${sql.identifier("migration")} (id, time_completed)
+              VALUES (${migration.id}, ${Date.now()})
+            `)
+          }
         }
 
         if (!named) {
@@ -152,4 +164,13 @@ export function applyOnly(db: Database, input: Migration[]) {
       })
     }
   })
+}
+
+function resolveLegacyMigration(input: Migration[], name: string) {
+  const exact = input.find((item) => item.id === name)
+  if (exact !== undefined) return exact
+  const prefixed = input.find((item) => item.id.startsWith(`${name}_`))
+  if (prefixed !== undefined) return prefixed
+  const tagged = input.filter((item) => item.id.endsWith(`_${name}`))
+  return tagged.length === 1 ? tagged[0] : undefined
 }

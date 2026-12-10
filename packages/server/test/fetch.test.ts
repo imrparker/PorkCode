@@ -1,6 +1,7 @@
 import { expect } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
+import { MaxTimestampMillis } from "@opencode/schema"
 import { Agent } from "@opencode/schema/agent"
 import { ServerInfo } from "@opencode/protocol/groups/server"
 import { Effect, Schedule, Schema } from "effect"
@@ -382,6 +383,19 @@ it.live("serves the session view operation and missing-session error", () =>
       handler(new Request(`http://opencode.local/api/session/${data.id}/view`, { method: "POST" })),
     )
     expect(invalid.status).toBe(400)
+
+    const view = (idle: number) =>
+      Effect.promise(() =>
+        handler(
+          new Request(`http://opencode.local/api/session/${data.id}/view`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ idle }),
+          }),
+        ),
+      )
+    expect((yield* view(-1)).status).toBe(400)
+    expect((yield* view(MaxTimestampMillis + 1)).status).toBe(400)
 
     const missing = yield* Effect.promise(() =>
       handler(

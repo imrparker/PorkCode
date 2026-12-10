@@ -10,7 +10,7 @@ it.live("rejects API navigations and calls from other sites while other clients 
   Effect.gen(function* () {
     const tmp = yield* tmpdirScoped()
     yield* Effect.promise(() => fs.writeFile(path.join(tmp.path, "page.html"), "<p>hi</p>"))
-    const server = yield* startServer(path.join(tmp.path, "config"))
+    const server = yield* startServer(path.join(tmp.path, "config"), { cors: ["https://app.example.org"] })
     const read = new URL("/api/fs/read/page.html", server.base)
     read.searchParams.set("location[directory]", tmp.path)
     const status = (url: URL | string, headers: Record<string, string>, method = "GET") =>
@@ -41,7 +41,7 @@ it.live("rejects API navigations and calls from other sites while other clients 
 
     // Calls from other sites need an allowed origin; media elements send none.
     const cors = (origin: string) => ({ "sec-fetch-site": "cross-site", "sec-fetch-mode": "cors", origin })
-    expect(yield* status(read, cors("https://app.opencode.ai"))).toBe(200)
+    expect(yield* status(read, cors("https://app.example.org"))).toBe(200)
     expect(yield* status(read, cors("oc://renderer"))).toBe(200)
     expect(yield* status(read, cors("http://localhost:3000"))).toBe(200)
     expect(yield* status(read, cors("https://example.com"))).toBe(403)

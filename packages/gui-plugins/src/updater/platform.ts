@@ -24,14 +24,16 @@ const restartTimeout = 10_000
 
 const unpackTimeout = 120_000
 
+// Where darwin staging leaves the verified bundle; the swap helper consumes it after the app quits.
+type Staging = { dir?: string; bundle?: string }
+
 export const make = Effect.fn("Updater.platform")(function* (channel: string) {
   const feedChannel = channel === "prod" ? "latest" : channel
   const userAgent = `porkcode/${feedChannel}/${app.getVersion()}/desktop`
   // The feed packaged builds check, named after the channel the same way electron-builder publishes it.
   const feedUrl = new URL(`https://github.com/imrparker/PorkCode/releases/download/desktop-${feedChannel}/`)
   const runFork = Effect.runForkWith(yield* Effect.context())
-  // Where darwin staging leaves the verified bundle; the swap helper consumes it after the app quits.
-  const staging: { dir?: string; bundle?: string } = {}
+  const staging: Staging = {}
   updateClient.logger = {
     info: (...args) => runFork(Effect.logInfo(...args)),
     warn: (...args) => runFork(Effect.logWarning(...args)),
@@ -41,6 +43,7 @@ export const make = Effect.fn("Updater.platform")(function* (channel: string) {
   updateClient.channel = "latest"
   updateClient.requestHeaders = { "User-Agent": userAgent }
   updateClient.allowPrerelease = false
+  // Kept: beta-to-stable channel moves install a version below the running one; the retained BACKUP_NAME bundle covers the regression risk.
   updateClient.allowDowngrade = true
   updateClient.autoDownload = false
   updateClient.autoInstallOnAppQuit = process.platform === "darwin"
@@ -124,7 +127,7 @@ function stageUpdate(options: { readonly differential: boolean }) {
 
 // Downloads the mac feed's artifact, verifies its sha512 before anything becomes an installable bundle, unpacks
 // it, and clears the quarantine attribute Gatekeeper keys on. A re-stage replaces the previous one.
-function stageDarwinUpdate(feedUrl: URL, staging: { dir?: string; bundle?: string }) {
+function stageDarwinUpdate(feedUrl: URL, staging: Staging) {
   return Effect.tryPromise({
     try: async () => {
       const feed = await fetch(new URL("latest-mac.yml", feedUrl))
@@ -193,7 +196,7 @@ function unpackInstaller(files: string[]) {
 
 // Runs the swap helper detached — it outlives the quit — then quits into it. The helper waits for the app to be
 // gone before touching the bundle and aborts if it never is, so a blocked quit cannot half-swap the install.
-function installAndRestartDarwin(staging: { dir?: string; bundle?: string }) {
+function installAndRestartDarwin(staging: Staging) {
   return Effect.tryPromise({
     try: async () => {
       if (!staging.dir || !staging.bundle) throw new Error("The update is not staged")

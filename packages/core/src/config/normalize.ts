@@ -16,6 +16,7 @@ import { ConfigPlugin } from "@opencode/schema/config/plugin"
 import { ConfigPolicy } from "@opencode/schema/config/policy"
 import { ConfigProvider } from "@opencode/schema/config/provider"
 import { ConfigReference } from "@opencode/schema/config/reference"
+import { ConfigWatcher } from "@opencode/schema/config/watcher"
 import { ConfigExperimental } from "@opencode/schema/config/experimental"
 import { Permission } from "@opencode/schema/permission"
 import { ConfigAgentV1 } from "../v1/config/agent.js"
@@ -53,6 +54,43 @@ const unsupportedExperimental = [
 const unsupportedProvider = ["id", "whitelist", "blacklist"] as const
 const unsupportedModel = ["release_date", "attachment", "reasoning", "temperature", "experimental"] as const
 const LegacyAutoupdate = Schema.Literals([true, false, "notify"])
+
+// Native fields plus the legacy spellings and removed settings normalize below already recognizes.
+const knownTopLevel = new Set([
+  ...Object.keys(Info.fields),
+  "snapshot",
+  "autoupdate",
+  "autoshare",
+  "attachment",
+  "reference",
+  "command",
+  "agent",
+  "mode",
+  "small_model",
+  "provider",
+  "tools",
+  "permission",
+  "plugin",
+  "enabled_providers",
+  "disabled_providers",
+  ...unsupportedTopLevel,
+])
+// `tail_turns` and `prune` are denied as unsupported below, so they are known here too.
+const knownCompaction = new Set([
+  ...Object.keys(ConfigCompaction.Info.fields),
+  "preserve_recent_tokens",
+  "reserved",
+  "tail_turns",
+  "prune",
+])
+const knownWatcher = new Set(Object.keys(ConfigWatcher.Info.fields))
+const knownSkills = new Set(["paths", "urls"])
+const knownExperimental = new Set([
+  ...Object.keys(ConfigExperimental.Info.fields),
+  "codemodeVm",
+  "mcp_timeout",
+  ...unsupportedExperimental,
+])
 
 export function normalize(input: unknown): Result {
   if (!isRecord(input))
@@ -228,7 +266,31 @@ export function normalize(input: unknown): Result {
   const instructions = decodeList(input.instructions, Schema.String, ["instructions"], diagnostics, decodeEncoded)
   if (instructions.length || Array.isArray(input.instructions)) encoded.instructions = instructions
 
+  diagnoseUnknownKeys(input, diagnostics)
+
   return { type: "normalized", encoded, diagnostics }
+}
+
+// Typos like `modle` or `permission` next to `permissions` otherwise vanish without a trace.
+function diagnoseUnknownKeys(input: Record<string, unknown>, diagnostics: Diagnostic[]) {
+  diagnoseUnknown(input, knownTopLevel, [], diagnostics)
+  if (isRecord(input.compaction)) diagnoseUnknown(input.compaction, knownCompaction, ["compaction"], diagnostics)
+  if (isRecord(input.watcher)) diagnoseUnknown(input.watcher, knownWatcher, ["watcher"], diagnostics)
+  if (isRecord(input.skills)) diagnoseUnknown(input.skills, knownSkills, ["skills"], diagnostics)
+  if (isRecord(input.experimental))
+    diagnoseUnknown(input.experimental, knownExperimental, ["experimental"], diagnostics)
+}
+
+function diagnoseUnknown(
+  value: Record<string, unknown>,
+  known: ReadonlySet<string>,
+  path: readonly string[],
+  diagnostics: Diagnostic[],
+) {
+  Object.keys(value).forEach((key) => {
+    if (known.has(key)) return
+    diagnostics.push({ kind: "invalid", path: [...path, key], message: "ignored unrecognized configuration key" })
+  })
 }
 
 function normalizeSkills(input: Record<string, unknown>, encoded: Record<string, unknown>, diagnostics: Diagnostic[]) {

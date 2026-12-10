@@ -1,6 +1,11 @@
 import { Effect, Stream } from "effect"
 import { HttpClientResponse } from "effect/http"
 
+// An unbounded response body OOMs the whole server.
+export const MAX_RESPONSE_BYTES = 5 * 1024 * 1024
+
+export const responseTooLarge = () => new Error(`Response too large (exceeds ${MAX_RESPONSE_BYTES} byte limit)`)
+
 export const collectBoundedResponseBody = (
   response: HttpClientResponse.HttpClientResponse,
   maximumBytes: number,

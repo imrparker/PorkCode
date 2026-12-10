@@ -196,6 +196,8 @@ export interface ConnectOptions {
   readonly clientInfo?: Implementation
   /** False declares no roots and leaves `roots/list` unanswered, for a connection no one directory owns. */
   readonly roots?: boolean
+  /** Host env for host-plane stdio spawns (allowlist-filtered); absent for remote planes. */
+  readonly hostEnvironment?: Record<string, string | undefined>
 }
 
 /**
@@ -254,7 +256,7 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
     const context = yield* Effect.context()
     const runFork = Effect.runForkWith(context)
     const runPromise = Effect.runPromiseWith(context)
-    const client = new Client(options.clientInfo ?? { name: "opencode", version: "unknown" }, {
+    const client = new Client(options.clientInfo ?? { name: "porkcode", version: "unknown" }, {
       capabilities: {
         ...(elicitation ? { elicitation: { form: {}, url: {} } } : {}),
         // Legacy era only: roots are deprecated as of 2026-07-28 and modern servers cannot request them.
@@ -335,6 +337,8 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
           ...(command === "opencode" ? { BUN_BE_BUN: "1" } : {}),
           ...config.environment,
         },
+        fullEnv: config.fullEnv === true,
+        hostEnvironment: options.hostEnvironment,
       })
       return yield* initialize(transport)
     }

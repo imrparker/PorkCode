@@ -8,6 +8,9 @@ declare const PORKCODE_RELEASE_HIGHLIGHTS: string
 const version = typeof PORKCODE_VERSION === "string" ? PORKCODE_VERSION : "local"
 const channel = typeof PORKCODE_CHANNEL === "string" ? PORKCODE_CHANNEL : "local"
 const artifact = typeof PORKCODE_ARTIFACT === "string" ? PORKCODE_ARTIFACT : "cli"
+// Builds embed PORKCODE_CHANNEL; source runs do not. Naming keeps the "local" identity, but the
+// channel reported to the server stays "unknown" unless declared, so flags default off there.
+const appChannel = typeof PORKCODE_CHANNEL === "string" ? PORKCODE_CHANNEL : "unknown"
 // Stable release builds embed the release notes' Highlights; every other build has none.
 const highlights =
   typeof PORKCODE_RELEASE_HIGHLIGHTS === "string"
@@ -26,3 +29,4 @@ export {
   highlights as PORKCODE_HIGHLIGHTS,
 }
 export const PORKCODE_LOCAL = channel === "local"
+export const PORKCODE_APP_CHANNEL = appChannel

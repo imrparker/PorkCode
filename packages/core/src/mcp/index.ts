@@ -424,6 +424,8 @@ export const layer = (options?: Options) =>
             ),
             elicitation,
             environment,
+            // Only implicit-local Locations spawn on this plane, so only they may see the host env.
+            hostEnvironment: location.workspaceID === undefined ? process.env : undefined,
             fetch,
             scope: servers,
             lock: locks.withLock(name),

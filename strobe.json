@@ -4,30 +4,30 @@
   "apps": {
     "opencode": {
       "exe": {
-        "windows": "%LOCALAPPDATA%/Programs/ai.opencode.desktop/OpenCode.exe",
-        "macos": "/Applications/OpenCode.app/Contents/MacOS/OpenCode"
+        "windows": "%LOCALAPPDATA%/Programs/@opencodedesktop/PorkCode.exe",
+        "macos": "/Applications/PorkCode.app/Contents/MacOS/PorkCode"
       },
       "unset": ["PORKCODE_*", "OTEL_*", "SENTRY_*"],
       "env": {
-        "PORKCODE_DB": "{home}/.local/share/opencode/opencode.db",
-        "PORKCODE_CONFIG_DIR": "{home}/.config/opencode",
+        "PORKCODE_DB": "{home}/.local/share/porkcode/porkcode.db",
+        "PORKCODE_CONFIG_DIR": "{home}/.config/porkcode",
         "HTTP_PROXY": "http://127.0.0.1:9",
         "HTTPS_PROXY": "http://127.0.0.1:9",
         "NO_PROXY": "localhost,127.0.0.1,::1"
       },
-      "dirs": [".local/share/opencode"],
+      "dirs": [".local/share/porkcode"],
       "files": {
-        ".config/opencode/service.json": { "port": "{port}" },
+        ".config/porkcode/service-porkcode.json": { "port": "{port}" },
         "AppData/Local/@opencodedesktop-updater": "a file, not a folder: the updater cannot stage a download while strobe measures"
       },
-      "guard": [{ "file": "~/.local/state/opencode/service.json", "pid": "pid", "url": "url" }],
-      "protocols": ["opencode"]
+      "guard": [{ "file": "~/.local/state/porkcode/service-porkcode.json", "pid": "pid", "url": "url" }],
+      "protocols": ["porkcode"]
     },
     "opencode-beta": {
       "extends": "opencode",
       "exe": {
-        "windows": "%LOCALAPPDATA%/Programs/ai.opencode.desktop.beta/OpenCode Beta.exe",
-        "macos": "/Applications/OpenCode Beta.app/Contents/MacOS/OpenCode Beta"
+        "windows": "%LOCALAPPDATA%/Programs/@opencodedesktop/PorkCode Beta.exe",
+        "macos": "/Applications/PorkCode Beta.app/Contents/MacOS/PorkCode Beta"
       }
     }
   }

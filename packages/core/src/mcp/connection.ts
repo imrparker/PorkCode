@@ -56,6 +56,8 @@ export interface Input {
   readonly elicitation: McpClient.ElicitationHandler
   /** A stdio server is spawned on this execution plane. */
   readonly environment: Environment.Interface
+  /** Host env for host-plane stdio spawns; absent when the plane is a remote workspace. */
+  readonly hostEnvironment?: Record<string, string | undefined>
   /** A remote server is reached with this fetch. */
   readonly fetch: typeof globalThis.fetch
   /** Each attempt's scope is forked from this one. */
@@ -184,6 +186,7 @@ export function make(input: Input): Connection {
         elicitation: input.elicitation,
         clientInfo: input.clientInfo,
         roots: !input.shared,
+        hostEnvironment: input.hostEnvironment,
       }).pipe(
         Effect.flatMap(
           (client): Effect.Effect<{ client: McpClient.Connection; tools?: ReadonlyArray<McpClient.Tool> }, Error> =>

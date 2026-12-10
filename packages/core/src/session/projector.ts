@@ -988,11 +988,12 @@ const layer = Layer.effectDiscard(
       setSession(db, event.data.sessionID, { permission: event.data.permissions, time_updated: event.created }),
     )
     yield* bus.project(SessionEvent.Viewed, (event) => {
-      const idle = event.data.idle
+      // Monotone watermark clamped to the session's own idle: stale views never regress, and a
+      // bogus far-future or negative idle can neither pin the read state nor invert comparisons.
+      const idle = Math.max(event.data.idle, 0)
+      const ceiling = sql`coalesce(${SessionTable.time_idle}, ${idle})`
       return setSession(db, event.data.sessionID, {
-        // Monotone watermark: a duplicate or stale view never regresses, and a terminal event
-        // committing after the viewer's observation keeps the newer idle transition unread.
-        time_viewed: sql`max(${idle}, coalesce(${SessionTable.time_viewed}, ${idle}))`,
+        time_viewed: sql`max(min(${idle}, ${ceiling}), coalesce(${SessionTable.time_viewed}, min(${idle}, ${ceiling})))`,
         time_updated: sql`${SessionTable.time_updated}`,
       })
     })
