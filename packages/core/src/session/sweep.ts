@@ -29,30 +29,42 @@ export const blobs = Effect.fnUntraced(function* (db: DatabaseService) {
 
 /**
  * Deletes instruction blobs no `instruction_state` values name. `instruction_entry` stores values inline, and
- * rewind and session deletion drop state rows without touching blobs, so orphans accumulate otherwise.
+ * rewind and session deletion drop state rows without touching blobs, so orphans accumulate otherwise. The
+ * reads and deletes share one transaction: content-hash dedupe makes a concurrent writer reuse a blob the
+ * sweep is deleting, and committing between them would leave a state row naming a missing hash.
  */
 export const instructionBlobs = Effect.fnUntraced(function* (db: DatabaseService) {
-  const states = yield* db
-    .select({
-      initial: InstructionStateTable.initial_values,
-      current: InstructionStateTable.current_values,
-    })
-    .from(InstructionStateTable)
-    .all()
+  yield* db
+    .transaction(() =>
+      Effect.gen(function* () {
+        const states = yield* db
+          .select({
+            initial: InstructionStateTable.initial_values,
+            current: InstructionStateTable.current_values,
+          })
+          .from(InstructionStateTable)
+          .all()
+          .pipe(Effect.orDie)
+        const referenced = new Set(
+          states.flatMap((state) => [...Object.values(state.initial), ...Object.values(state.current)]),
+        )
+        const hashes = (yield* db
+          .select({ hash: InstructionBlobTable.hash })
+          .from(InstructionBlobTable)
+          .all()
+          .pipe(Effect.orDie)).map((row) => row.hash)
+        for (const batch of DatabaseBatch.batches(
+          hashes.filter((hash) => !referenced.has(hash)),
+          1,
+        ))
+          yield* db
+            .delete(InstructionBlobTable)
+            .where(inArray(InstructionBlobTable.hash, batch))
+            .run()
+            .pipe(Effect.orDie)
+      }),
+    )
     .pipe(Effect.orDie)
-  const referenced = new Set(
-    states.flatMap((state) => [...Object.values(state.initial), ...Object.values(state.current)]),
-  )
-  const hashes = (yield* db
-    .select({ hash: InstructionBlobTable.hash })
-    .from(InstructionBlobTable)
-    .all()
-    .pipe(Effect.orDie)).map((row) => row.hash)
-  for (const batch of DatabaseBatch.batches(
-    hashes.filter((hash) => !referenced.has(hash)),
-    1,
-  ))
-    yield* db.delete(InstructionBlobTable).where(inArray(InstructionBlobTable.hash, batch)).run().pipe(Effect.orDie)
 })
 
 export const sweepNode = makeGlobalNode({

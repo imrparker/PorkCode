@@ -24,6 +24,7 @@ import { LayerNode } from "@opencode/util/effect/layer-node"
 import { globalProjectNode } from "./lib/project"
 import { offlineModels } from "./fixture/models"
 import { testEffect } from "./lib/effect"
+import { drain } from "./lib/clock"
 
 const drained: Session.ID[] = []
 // Set by the test to park `Session.remove` between awaitIdle and the Deleted projection.
@@ -148,7 +149,7 @@ describe("Session.remove execution fence", () => {
       yield* Deferred.succeed(release, undefined)
       yield* Fiber.join(removing)
       // Let any stray execution fiber finish so the row and drain assertions see its work.
-      yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 1)))
+      yield* drain
 
       expect(drained).toEqual([])
       expect(yield* inboxRows(database, sessionID)).toEqual([])
@@ -160,6 +161,36 @@ describe("Session.remove execution fence", () => {
       yield* execution.wake(sessionID)
       yield* execution.awaitIdle(sessionID)
       expect(drained).toEqual([sessionID])
+    }).pipe(Effect.ensuring(Effect.sync(() => (onTransportClose = Effect.void)))),
+  )
+
+  it.effect("a removal that fails re-wakes prompts admitted while it was fenced", () =>
+    Effect.gen(function* () {
+      drained.length = 0
+      const database = yield* Database.Service
+      const session = yield* Session.Service
+      const failedID = Session.ID.make("ses_remove_failed")
+      yield* seed(database, failedID)
+      const entered = yield* Deferred.make<void>()
+      const release = yield* Deferred.make<void>()
+      onTransportClose = Deferred.succeed(entered, undefined).pipe(
+        Effect.andThen(() => Deferred.await(release)),
+        Effect.andThen(Effect.die(new Error("transport close failed"))),
+      )
+
+      const removing = yield* Effect.forkScoped(session.remove(failedID))
+      // remove is parked in transport.close: the race window is still open.
+      yield* Deferred.await(entered)
+
+      yield* session.synthetic({ sessionID: failedID, text: "Late admission", resume: true })
+
+      yield* Deferred.succeed(release, undefined)
+      expect(yield* Fiber.await(removing)).toMatchObject({ _tag: "Failure" })
+
+      // The failure handler re-wakes the surviving Session, so the admitted prompt runs.
+      yield* drain
+      expect(drained).toEqual([failedID])
+      expect(yield* Effect.result(session.get(failedID))).toMatchObject({ _tag: "Success" })
     }).pipe(Effect.ensuring(Effect.sync(() => (onTransportClose = Effect.void)))),
   )
 })

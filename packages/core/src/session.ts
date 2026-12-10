@@ -393,6 +393,10 @@ const layer = Layer.effect(
       view: (input) => sessions.forSession(input.sessionID).view(input),
       remove: Effect.fn("Session.remove")(function* (sessionID) {
         yield* result.get(sessionID)
+        // The fenced finalizer lifts the fence before the failure handler below runs, so the
+        // re-wake is not swallowed: a failed removal leaves the Session alive, and wakes admitted
+        // while it was fenced never restart on their own. Liveness reads the store, not
+        // `result.get`, which dies NotFound once a deletion published.
         yield* SessionExecution.fenced(
           sessionID,
           Effect.gen(function* () {
@@ -406,6 +410,13 @@ const layer = Layer.effect(
             yield* bus.publish(SessionEvent.Deleted, { sessionID })
             yield* bus.remove(sessionID)
           }),
+        ).pipe(
+          Effect.catchCause((cause) =>
+            Effect.gen(function* () {
+              if (yield* store.get(sessionID)) yield* execution.wake(sessionID).pipe(Effect.ignore)
+              return yield* Effect.failCause(cause)
+            }),
+          ),
         )
       }),
       list: Effect.fn("Session.list")(function* (input = {}) {

@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
+import { ServerProcess } from "../src/server-process"
+import { Cause, Effect, Exit, Fiber } from "effect"
 import { isolatedEnv } from "./fixture/environment"
 
 const entry = path.join(import.meta.dir, "../src/index.ts")
@@ -9,6 +11,9 @@ const listening = "server listening on"
 const credential = /^server password [\w-]{40,}$/
 
 const bootDeadline = 25_000
+
+// Two cold CLI boots per test; each serve() gives the child its 25s readiness deadline, and CI shares 4 vCPUs.
+const SERVE_TIMEOUT = 90_000
 
 describe("serve password hygiene", () => {
   test("keeps a generated password off stdout unless --show-password asks for it", async () => {
@@ -18,13 +23,78 @@ describe("serve password hygiene", () => {
 
     const shown = await serve(["--show-password"])
     expect(shown.some((line) => credential.test(line))).toBe(true)
-  }, 90_000)
+  }, SERVE_TIMEOUT)
 
   test("never prints a password the caller supplied", async () => {
     const lines = await serve(["--show-password"], { PORKCODE_PASSWORD: "caller-supplied-secret" })
     expect(lines.join("\n")).not.toContain("caller-supplied-secret")
     expect(lines.some((line) => credential.test(line))).toBe(false)
-  }, 90_000)
+  }, SERVE_TIMEOUT)
+
+  test("deletes the inherited server credentials while the server runs", async () => {
+    const root = await freshHome()
+    const isolated = isolatedEnv(root, {
+      PORKCODE_PASSWORD: "in-process-secret",
+      PORKCODE_SERVER_PASSWORD: "in-process-legacy-secret",
+    })
+    const previous = new Map(Object.keys(isolated).map((key) => [key, process.env[key]]))
+    Object.assign(process.env, isolated)
+    const lines: Array<string> = []
+    const log = console.log
+    console.log = (...args: Array<unknown>) => void lines.push(args.map(String).join(" "))
+    try {
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const fiber = yield* Effect.forkChild(ServerProcess.run({ mode: "default", port: 0 }))
+          const url = yield* Effect.raceFirst(
+            Effect.gen(function* () {
+              const deadline = Date.now() + 20_000
+              for (;;) {
+                const line = lines.find((entry) => entry.startsWith(listening))
+                if (line !== undefined) return line.slice(listening.length).trim()
+                if (Date.now() >= deadline)
+                  return yield* Effect.fail(
+                    new Error(`serve never reported readiness: ${lines.join("\n") || "(no output)"}`),
+                  )
+                yield* Effect.sleep("50 millis")
+              }
+            }),
+            Fiber.await(fiber).pipe(
+              Effect.flatMap((exit) =>
+                Effect.fail(
+                  new Error(
+                    `serve ended before listening${Exit.isFailure(exit) ? `: ${Cause.pretty(exit.cause)}` : ""}`,
+                  ),
+                ),
+              ),
+            ),
+          )
+          const response = yield* Effect.promise(async () => {
+            const deadline = Date.now() + 5_000
+            for (;;) {
+              try {
+                return await fetch(`${url}/api/info`)
+              } catch (error) {
+                if (Date.now() >= deadline) throw error
+                await Bun.sleep(50)
+              }
+            }
+          })
+          expect(response.status).toBe(401)
+          expect(process.env.PORKCODE_PASSWORD).toBeUndefined()
+          expect(process.env.PORKCODE_SERVER_PASSWORD).toBeUndefined()
+          yield* Fiber.interrupt(fiber)
+        }),
+      )
+    } finally {
+      console.log = log
+      for (const [key, value] of previous) {
+        if (value === undefined) delete process.env[key]
+        else process.env[key] = value
+      }
+      await fs.rm(root, { recursive: true, force: true })
+    }
+  })
 
   test("documents the opt-in in help", async () => {
     const root = await freshHome()

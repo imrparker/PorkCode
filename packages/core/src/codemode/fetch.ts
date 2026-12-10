@@ -4,6 +4,7 @@ import { Extension } from "@opencode/codemode"
 import { isRecord } from "@opencode/util/record"
 import { Effect } from "effect"
 import { Permission } from "../permission.js"
+import { MAX_RESPONSE_BYTES, responseTooLarge } from "../tool/http-body.js"
 import { CodeModeExecution } from "./execution.js"
 
 const TIMEOUT_MS = 30_000
@@ -107,15 +108,10 @@ const redirected = (request: Init, status: number, from: string, to: URL): Init 
   }
 }
 
-// Same ceiling as the webfetch tool — an unbounded body OOMs the whole server. Not reusing
-// collectBoundedResponseBody: it reads an effect HttpClientResponse, not this web Response.
-export const MAX_RESPONSE_BYTES = 5 * 1024 * 1024
-
-const tooLarge = () => new Error(`Response too large (exceeds ${MAX_RESPONSE_BYTES} byte limit)`)
-
+// Not reusing collectBoundedResponseBody: it reads an effect HttpClientResponse, not this web Response.
 const readBody = async (response: Response) => {
   const declared = Number.parseInt(response.headers.get("content-length") ?? "", 10)
-  if (Number.isSafeInteger(declared) && declared >= 0 && declared > MAX_RESPONSE_BYTES) throw tooLarge()
+  if (Number.isSafeInteger(declared) && declared >= 0 && declared > MAX_RESPONSE_BYTES) throw responseTooLarge()
   if (response.body === null) return new Uint8Array()
   const reader = response.body.getReader()
   const chunks: Array<Uint8Array<ArrayBuffer>> = []
@@ -126,7 +122,7 @@ const readBody = async (response: Response) => {
       if (done) break
       if (value === undefined) continue
       size += value.byteLength
-      if (size > MAX_RESPONSE_BYTES) throw tooLarge()
+      if (size > MAX_RESPONSE_BYTES) throw responseTooLarge()
       chunks.push(value)
     }
   } catch (error) {
@@ -174,3 +170,5 @@ export const display = (args: ReadonlyArray<unknown>) => {
   const method = isRecord(init) && typeof init.method === "string" ? init.method.toUpperCase() : "GET"
   return { method, url: String(input) }
 }
+
+export { MAX_RESPONSE_BYTES }

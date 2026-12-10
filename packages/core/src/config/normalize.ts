@@ -16,6 +16,7 @@ import { ConfigPlugin } from "@opencode/schema/config/plugin"
 import { ConfigPolicy } from "@opencode/schema/config/policy"
 import { ConfigProvider } from "@opencode/schema/config/provider"
 import { ConfigReference } from "@opencode/schema/config/reference"
+import { ConfigWatcher } from "@opencode/schema/config/watcher"
 import { ConfigExperimental } from "@opencode/schema/config/experimental"
 import { Permission } from "@opencode/schema/permission"
 import { ConfigAgentV1 } from "../v1/config/agent.js"
@@ -75,12 +76,19 @@ const knownTopLevel = new Set([
   ...unsupportedTopLevel,
 ])
 // `tail_turns` and `prune` are denied as unsupported below, so they are known here too.
-const knownCompaction = new Set(["auto", "preserve_recent_tokens", "keep", "reserved", "buffer", "tail_turns", "prune"])
-const knownWatcher = new Set(["ignore"])
+const knownCompaction = new Set([
+  ...Object.keys(ConfigCompaction.Info.fields),
+  "preserve_recent_tokens",
+  "reserved",
+  "tail_turns",
+  "prune",
+])
+const knownWatcher = new Set(Object.keys(ConfigWatcher.Info.fields))
 const knownSkills = new Set(["paths", "urls"])
 const knownExperimental = new Set([
   ...Object.keys(ConfigExperimental.Info.fields),
   "codemodeVm",
+  "mcp_timeout",
   ...unsupportedExperimental,
 ])
 

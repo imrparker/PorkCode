@@ -149,17 +149,24 @@ export namespace FSUtil {
         content: string | Uint8Array,
         mode?: number,
       ) {
+        // Rename replaces the link entry itself, so a symlinked path must be written through to its resolved target.
+        const link = yield* fs.lstat(path).pipe(Effect.option)
+        const target =
+          Option.isSome(link) && link.value.type === "SymbolicLink"
+            ? yield* fs.realPath(path).pipe(Effect.orElseSucceed(() => path))
+            : path
         // Same-directory staging keeps the rename on one filesystem; the random suffix avoids writer collisions.
-        const temporary = `${path}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`
+        const temporary = `${target}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`
         const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content
         const write = Effect.gen(function* () {
-          const file = yield* fs.open(temporary, { flag: "w" })
+          // Staged content can carry secrets: create it private; umask can only restrict 0600 further, and the chmod below settles the final mode.
+          const file = yield* fs.open(temporary, { flag: "w", mode: 0o600 })
           yield* file.writeAll(bytes)
           yield* file.sync
           if (mode) yield* fs.chmod(temporary, mode)
           else {
             // Rename replaces the inode: carry the existing mode over, or a tightened config regains the umask default.
-            const info = yield* fs.stat(path).pipe(Effect.option)
+            const info = yield* fs.stat(target).pipe(Effect.option)
             if (Option.isSome(info)) yield* fs.chmod(temporary, info.value.mode & 0o7777)
           }
         })
@@ -170,12 +177,12 @@ export namespace FSUtil {
               (error) => error.reason._tag === "NotFound",
               () =>
                 Effect.gen(function* () {
-                  yield* fs.makeDirectory(dirname(path), { recursive: true })
+                  yield* fs.makeDirectory(dirname(target), { recursive: true })
                   yield* write
                 }),
             ),
           ),
-        ).pipe(Effect.andThen(() => fs.rename(temporary, path)))
+        ).pipe(Effect.andThen(() => fs.rename(temporary, target)))
         yield* Effect.acquireUseRelease(
           Effect.void,
           () => stage,

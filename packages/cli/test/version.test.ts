@@ -8,7 +8,7 @@ describe("version", () => {
     expect(PORKCODE_LOCAL).toBe(true)
   })
 
-  test("an undeclared channel reports unknown, which keeps feature flags off", () => {
+  test("an undeclared channel reports unknown", () => {
     expect(PORKCODE_APP_CHANNEL).toBe("unknown")
   })
 })

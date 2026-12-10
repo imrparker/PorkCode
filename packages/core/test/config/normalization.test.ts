@@ -157,8 +157,14 @@ describe("ConfigNormalize", () => {
       skills: { paths: ["/tmp/skills"] },
       instructions: [],
       watcher: { ignore: [] },
-      compaction: { auto: true, keep: { tokens: 500 }, buffer: "20%", preserve_recent_tokens: 500 },
-      experimental: { codemodeVm: false, all_flags: false, todo: true },
+      compaction: {
+        auto: true,
+        keep: { tokens: 500 },
+        buffer: "20%",
+        preserve_recent_tokens: 500,
+        reserved: "20%",
+      },
+      experimental: { codemodeVm: false, all_flags: false, todo: true, mcp_timeout: 30000 },
       mcp: {},
       policies: [],
     })
@@ -493,6 +499,11 @@ describe("ConfigNormalize", () => {
     expect(
       result.diagnostics.some((item) => item.kind === "invalid" && item.path.join(".") === "mcp.servers.invalid"),
     ).toBe(true)
+    expect(
+      result.diagnostics.some(
+        (item) => item.kind === "invalid" && item.path.join(".") === "experimental.mcp_timeout",
+      ),
+    ).toBe(false)
   })
 
   test.each([
