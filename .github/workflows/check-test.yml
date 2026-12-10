@@ -58,6 +58,13 @@ jobs:
       - name: Typecheck
         run: bun run typecheck
 
+      - name: Install ripgrep
+        run: |
+          # Core's search tests execute the real rg. Without one on PATH, RipgrepBinary falls
+          # back to fetching the pinned release, and the core test harness blocks that download.
+          sudo apt-get update
+          sudo apt-get install -y ripgrep
+
       - name: Unit tests
         run: |
           # The generic turbo `test` task covers every package (root `bun test` deliberately exits 1).
