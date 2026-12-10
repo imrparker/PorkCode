@@ -113,13 +113,13 @@ const externalLinkChunks = [
   "[#540](https://github.com/anomalyco/opencode/pull/540)",
   ": Batch access-policy reads.\n2. ",
   "[Stack Overflow](https://stackoverflow.com/questions/123)",
-  ": Favicon from a public site.\n3. ",
+  ": Globe icon.\n3. ",
   "[MDN docs](https://developer.mozilla.org/en-US/docs/Web)",
-  ": Globe while loading.\n4. ",
-  "[Unavailable favicon](https://absent-site.example.org/docs)",
-  ": Globe fallback.\n5. ",
+  ": Globe icon.\n4. ",
+  "[Unreachable site](https://absent-site.example.org/docs)",
+  ": Globe icon.\n5. ",
   "[Local host](http://localhost:8080/docs)",
-  ": No third-party request.",
+  ": Globe icon, no request.",
 ]
 
 function StreamingExternalLinks() {

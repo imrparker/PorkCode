@@ -1,11 +1,14 @@
 import { expect, test } from "bun:test"
 import {
+  backupPath,
   buildSwapScript,
   bundlePathFromExecutable,
   findAppBundleName,
   isApplicationsInstall,
   parseMacFeed,
+  QUIT_TIMEOUT_SECONDS,
   shellQuote,
+  swapPlan,
 } from "./darwin"
 
 test("shellQuote wraps a value in single quotes and escapes embedded ones", () => {
@@ -58,7 +61,44 @@ test("parseMacFeed accepts an unquoted sha512 and ignores indented per-file entr
   expect(parseMacFeed("version: 1.0.0\nfiles:\n  - url: x\n    sha512: 'y'\n")).toBeUndefined()
 })
 
-test("buildSwapScript waits for the app, swaps the bundle, relaunches, and cleans up", () => {
+test("backupPath parks the replaced bundle beside the install", () => {
+  expect(backupPath("/Applications/PorkCode.app")).toBe("/Applications/.PorkCode-update-old")
+  expect(backupPath("/Users/dev/Applications/My App.app")).toBe("/Users/dev/Applications/.PorkCode-update-old")
+  expect(backupPath("PorkCode.app")).toBe(".PorkCode-update-old")
+})
+
+test("the swap keeps the bundle it replaces until the next update collects it", () => {
+  const bundle = "/Applications/PorkCode.app"
+  const backup = backupPath(bundle)
+
+  const plan = swapPlan({
+    pid: 42,
+    bundle,
+    staged: "/var/T/porkcode-update-1/PorkCode.app",
+    stagingDir: "/var/T/porkcode-update-1",
+  })
+
+  expect(plan.map((step) => step.kind)).toEqual(["wait", "require", "delete", "move", "move", "delete", "launch"])
+  expect(plan[0]).toEqual({ kind: "wait", pid: 42, seconds: QUIT_TIMEOUT_SECONDS })
+  expect(plan[1]).toEqual({ kind: "require", path: "/var/T/porkcode-update-1/PorkCode.app" })
+
+  const parkedAt = plan.findIndex((step) => step.kind === "move" && step.to === backup)
+  const deletions = plan.flatMap((step) => (step.kind === "delete" ? [step.path] : []))
+  expect(plan.findIndex((step) => step.kind === "delete" && step.path === backup)).toBeLessThan(parkedAt)
+  expect(deletions.filter((path) => path === backup)).toHaveLength(1)
+  expect(deletions).toContain("/var/T/porkcode-update-1")
+
+  expect(plan[3]).toEqual({ kind: "move", from: bundle, to: backup, skipWhenMissing: true })
+  expect(plan[4]).toEqual({
+    kind: "move",
+    from: "/var/T/porkcode-update-1/PorkCode.app",
+    to: bundle,
+    skipWhenMissing: false,
+  })
+  expect(plan[6]).toEqual({ kind: "launch", path: bundle })
+})
+
+test("buildSwapScript waits for the app, swaps the bundle, and relaunches", () => {
   const script = buildSwapScript({
     pid: 42,
     bundle: "/Applications/PorkCode.app",
@@ -69,9 +109,13 @@ test("buildSwapScript waits for the app, swaps the bundle, relaunches, and clean
   expect(script).toContain("kill -0 42")
   expect(script).toContain("update aborted")
   expect(script).toContain("mv '/var/T/porkcode-update-1/PorkCode.app' '/Applications/PorkCode.app'")
-  expect(script).toContain('trash="$dest/.PorkCode-update-old"')
   expect(script).toContain("open '/Applications/PorkCode.app'")
   expect(script).toContain("rm -rf '/var/T/porkcode-update-1'")
+  // The deletion runs first: the script never removes the backup it just parked.
+  expect(script.match(/\.PorkCode-update-old/g)?.length).toBe(2)
+  expect(script.indexOf("rm -rf '/Applications/.PorkCode-update-old'")).toBeLessThan(
+    script.indexOf("'/Applications/.PorkCode-update-old'; fi"),
+  )
 })
 
 test("buildSwapScript quotes paths holding spaces and apostrophes", () => {
@@ -85,4 +129,5 @@ test("buildSwapScript quotes paths holding spaces and apostrophes", () => {
   expect(script).toContain("'/Users/deep/Applications/My App.app'")
   expect(script).toContain("'/tmp/a b/PorkCode.app'")
   expect(script).toContain("'/tmp/a b'")
+  expect(script).toContain("'/Users/deep/Applications/.PorkCode-update-old'")
 })

@@ -233,9 +233,14 @@ export const Plugin = {
 
               const result = yield* jobs.block({ id: child.id, sessionID: context.sessionID }).pipe(
                 Effect.onInterrupt(() =>
-                  Effect.all([sessions.interrupt(child.id), jobs.cancel(child.id)], {
-                    discard: true,
-                  }),
+                  Effect.all(
+                    [
+                      // The child may already be removed; its cleanup is best-effort.
+                      sessions.interrupt(child.id).pipe(Effect.catchTag("Session.NotFoundError", () => Effect.void)),
+                      jobs.cancel(child.id),
+                    ],
+                    { discard: true },
+                  ),
                 ),
               )
               if (result?.type === "backgrounded") {

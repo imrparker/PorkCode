@@ -259,26 +259,29 @@ export const make = Effect.fn("SessionInbox.make")(function* () {
     ),
   )
 
-  const steer = Effect.fn("SessionInbox.steer")((input: PendingRef) =>
-    publishMutation(
-      input,
-      bus.publish(SessionEvent.InboxDeliveryChanged, {
+  // Delivery mode is ignorable on retry: an item already in the target mode succeeds without a new event.
+  const changeDelivery = (input: PendingRef, delivery: Delivery) =>
+    Effect.gen(function* () {
+      const current = yield* db
+        .select({ delivery: SessionInboxTable.delivery })
+        .from(SessionInboxTable)
+        .where(and(eq(SessionInboxTable.id, input.id), eq(SessionInboxTable.session_id, input.sessionID)))
+        .get()
+        .pipe(Effect.orDie)
+      if (current?.delivery === delivery) return
+      yield* bus.publish(SessionEvent.InboxDeliveryChanged, {
         sessionID: input.sessionID,
         inboxID: input.id,
-        delivery: "steer",
-      }),
-    ),
+        delivery,
+      })
+    })
+
+  const steer = Effect.fn("SessionInbox.steer")((input: PendingRef) =>
+    publishMutation(input, changeDelivery(input, "steer")),
   )
 
   const queue = Effect.fn("SessionInbox.queue")((input: PendingRef) =>
-    publishMutation(
-      input,
-      bus.publish(SessionEvent.InboxDeliveryChanged, {
-        sessionID: input.sessionID,
-        inboxID: input.id,
-        delivery: "queue",
-      }),
-    ),
+    publishMutation(input, changeDelivery(input, "queue")),
   )
 
   return {

@@ -4,6 +4,7 @@ import { Extension } from "@opencode/codemode"
 import { isRecord } from "@opencode/util/record"
 import { Effect } from "effect"
 import { Permission } from "../permission.js"
+import { MAX_RESPONSE_BYTES, responseTooLarge } from "../tool/http-body.js"
 import { CodeModeExecution } from "./execution.js"
 
 const TIMEOUT_MS = 30_000
@@ -107,9 +108,41 @@ const redirected = (request: Init, status: number, from: string, to: URL): Init 
   }
 }
 
+// Not reusing collectBoundedResponseBody: it reads an effect HttpClientResponse, not this web Response.
+const readBody = async (response: Response) => {
+  const declared = Number.parseInt(response.headers.get("content-length") ?? "", 10)
+  if (Number.isSafeInteger(declared) && declared >= 0 && declared > MAX_RESPONSE_BYTES) throw responseTooLarge()
+  if (response.body === null) return new Uint8Array()
+  const reader = response.body.getReader()
+  const chunks: Array<Uint8Array<ArrayBuffer>> = []
+  let size = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (value === undefined) continue
+      size += value.byteLength
+      if (size > MAX_RESPONSE_BYTES) throw responseTooLarge()
+      chunks.push(value)
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => undefined)
+    throw error
+  } finally {
+    reader.releaseLock()
+  }
+  const bytes = new Uint8Array(size)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return bytes
+}
+
 const read = async (result: { response: Response; url: string; redirects: number }) => {
   const response = result.response
-  const bytes = await response.bytes()
+  const bytes = await readBody(response)
   const headers = Object.fromEntries(response.headers)
   const text = () => new TextDecoder().decode(bytes)
   return {
@@ -137,3 +170,5 @@ export const display = (args: ReadonlyArray<unknown>) => {
   const method = isRecord(init) && typeof init.method === "string" ? init.method.toUpperCase() : "GET"
   return { method, url: String(input) }
 }
+
+export { MAX_RESPONSE_BYTES }

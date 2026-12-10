@@ -4,7 +4,6 @@
     "patches/**",
     "bunfig.toml",
     ".npmrc",
-    ".github/actions/setup-bun/**",
     ".github/workflows/check-test.yml",
     "package.json"
   ],
@@ -46,9 +45,8 @@
       "dependsOn": ["transit"],
       "outputs": ["dist/**"]
     },
-    // Workspace packages export their sources, so tests never wait for a dependency's build; the build job in
-    // check-test.yml checks the library builds. No package has a transit script: it runs nothing and only folds every
-    // workspace dependency into the test hash.
+    // Workspace packages export their sources, so tests never wait for a dependency's build. No package has a
+    // transit script: it runs nothing and only folds every workspace dependency into the test hash.
     "transit": {
       "dependsOn": ["^transit"]
     },

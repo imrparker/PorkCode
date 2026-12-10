@@ -5,6 +5,7 @@ import path from "path"
 import { Effect } from "effect"
 import { FSUtil } from "@opencode/util/fs-util"
 import { Global } from "@opencode/util/global"
+import { isWatchRestricted } from "@opencode/util/path"
 import { Location } from "../location.js"
 import { AbsolutePath } from "../schema.js"
 import type { Options } from "../config.js"
@@ -75,10 +76,13 @@ export const discover = Effect.fn("ConfigDiscovery.discover")(function* (options
     { concurrency: "unbounded" },
   )
   const current = yield* fs.resolve(location.directory)
+  const home = yield* fs.resolve(global.home)
+  // Stop at home: above it sit only system trees — no user config, and watching them trips macOS TCC prompts.
+  const stop = FSUtil.contains(home, current) ? home : undefined
   const directories =
     globalRoots.slice(0, configDirectories.length).includes(current) || options?.project === false
       ? []
-      : yield* fs.up({ targets: ["."], start: location.directory }).pipe(Effect.orDie)
+      : yield* fs.up({ targets: ["."], start: location.directory, stop }).pipe(Effect.orDie)
   const candidates = [".claude", ".agents", ".porkcode", ...names.toReversed()]
   const discovered = yield* Effect.forEach(
     directories,
@@ -92,7 +96,7 @@ export const discover = Effect.fn("ConfigDiscovery.discover")(function* (options
           Effect.map((list) => new Set(list.map((entry) => entry.toLowerCase()))),
           Effect.orElseSucceed(() => undefined),
         )
-        return yield* Effect.forEach(
+        const results = yield* Effect.forEach(
           candidates,
           (name) => {
             const item = AbsolutePath.make(path.join(directory, name))
@@ -105,6 +109,9 @@ export const discover = Effect.fn("ConfigDiscovery.discover")(function* (options
           },
           { concurrency: "unbounded" },
         )
+        // Restricted trees stay watch-free unless a config file exists inside them.
+        if (parent !== current && isWatchRestricted(parent, home)) return results.filter((entry) => !entry.missing)
+        return results
       }),
     { concurrency: "unbounded" },
   ).pipe(
