@@ -300,6 +300,26 @@ describe("FSUtil", () => {
     )
 
     it(
+      "writes through a dangling symlink, creating its target",
+      Effect.gen(function* () {
+        // Windows symlink creation requires elevated privileges.
+        if (process.platform === "win32") return
+        const fs = yield* FSUtil.Service
+        const filesys = yield* FileSystem.FileSystem
+        const tmp = yield* filesys.makeTempDirectoryScoped()
+        const link = path.join(tmp, "config.jsonc")
+        const target = path.join(tmp, "target.jsonc")
+        yield* filesys.symlink(target, link)
+
+        yield* fs.writeAtomic(link, "created")
+
+        expect(yield* filesys.readFileString(link)).toBe("created")
+        expect((yield* filesys.lstat(link)).type).toBe("SymbolicLink")
+        expect((yield* filesys.lstat(target)).type).toBe("File")
+      }),
+    )
+
+    it(
       "leaves the original file intact when the write fails",
       Effect.gen(function* () {
         // Windows chmod on directories does not deny writes; this failure is POSIX-only.

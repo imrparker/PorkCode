@@ -16,23 +16,33 @@ const bootDeadline = 25_000
 const SERVE_TIMEOUT = 90_000
 
 describe("serve password hygiene", () => {
-  test("keeps a generated password off stdout unless --show-password asks for it", async () => {
-    const hidden = await serve([])
-    expect(hidden.some((line) => credential.test(line))).toBe(false)
-    expect(hidden.some((line) => line.includes("--show-password"))).toBe(true)
+  test(
+    "keeps a generated password off stdout unless --show-password asks for it",
+    async () => {
+      const hidden = await serve([])
+      expect(hidden.some((line) => credential.test(line))).toBe(false)
+      expect(hidden.some((line) => line.includes("--show-password"))).toBe(true)
 
-    const shown = await serve(["--show-password"])
-    expect(shown.some((line) => credential.test(line))).toBe(true)
-  }, SERVE_TIMEOUT)
+      const shown = await serve(["--show-password"])
+      expect(shown.some((line) => credential.test(line))).toBe(true)
+    },
+    SERVE_TIMEOUT,
+  )
 
-  test("never prints a password the caller supplied", async () => {
-    const lines = await serve(["--show-password"], { PORKCODE_PASSWORD: "caller-supplied-secret" })
-    expect(lines.join("\n")).not.toContain("caller-supplied-secret")
-    expect(lines.some((line) => credential.test(line))).toBe(false)
-  }, SERVE_TIMEOUT)
+  test(
+    "never prints a password the caller supplied",
+    async () => {
+      const lines = await serve(["--show-password"], { PORKCODE_PASSWORD: "caller-supplied-secret" })
+      expect(lines.join("\n")).not.toContain("caller-supplied-secret")
+      expect(lines.some((line) => credential.test(line))).toBe(false)
+    },
+    SERVE_TIMEOUT,
+  )
 
   test("deletes the inherited server credentials while the server runs", async () => {
     const root = await freshHome()
+    // XDG vars are captured at module import, so in-process isolation rests on PORKCODE_DB/PORKCODE_CONFIG_DIR;
+    // don't add startup writes under global.data/state without extending this fixture.
     const isolated = isolatedEnv(root, {
       PORKCODE_PASSWORD: "in-process-secret",
       PORKCODE_SERVER_PASSWORD: "in-process-legacy-secret",
@@ -44,47 +54,52 @@ describe("serve password hygiene", () => {
     console.log = (...args: Array<unknown>) => void lines.push(args.map(String).join(" "))
     try {
       await Effect.runPromise(
-        Effect.gen(function* () {
-          const fiber = yield* Effect.forkChild(ServerProcess.run({ mode: "default", port: 0 }))
-          const url = yield* Effect.raceFirst(
-            Effect.gen(function* () {
-              const deadline = Date.now() + 20_000
-              for (;;) {
-                const line = lines.find((entry) => entry.startsWith(listening))
-                if (line !== undefined) return line.slice(listening.length).trim()
-                if (Date.now() >= deadline)
-                  return yield* Effect.fail(
-                    new Error(`serve never reported readiness: ${lines.join("\n") || "(no output)"}`),
-                  )
-                yield* Effect.sleep("50 millis")
-              }
-            }),
-            Fiber.await(fiber).pipe(
-              Effect.flatMap((exit) =>
-                Effect.fail(
-                  new Error(
-                    `serve ended before listening${Exit.isFailure(exit) ? `: ${Cause.pretty(exit.cause)}` : ""}`,
+        Effect.scoped(
+          Effect.gen(function* () {
+            const fiber = yield* Effect.forkScoped(ServerProcess.run({ mode: "default", port: 0 }))
+            const url = yield* Effect.raceFirst(
+              Effect.gen(function* () {
+                const deadline = Date.now() + 20_000
+                for (;;) {
+                  const line = lines.find((entry) => entry.startsWith(listening))
+                  if (line !== undefined) return line.slice(listening.length).trim()
+                  if (Date.now() >= deadline)
+                    return yield* Effect.fail(
+                      new Error(`serve never reported readiness: ${lines.join("\n") || "(no output)"}`),
+                    )
+                  yield* Effect.sleep("50 millis")
+                }
+              }),
+              Fiber.await(fiber).pipe(
+                Effect.flatMap((exit) =>
+                  Effect.fail(
+                    new Error(
+                      `serve ended before listening${Exit.isFailure(exit) ? `: ${Cause.pretty(exit.cause)}` : ""}`,
+                    ),
                   ),
                 ),
               ),
-            ),
-          )
-          const response = yield* Effect.promise(async () => {
-            const deadline = Date.now() + 5_000
-            for (;;) {
-              try {
-                return await fetch(`${url}/api/info`)
-              } catch (error) {
-                if (Date.now() >= deadline) throw error
-                await Bun.sleep(50)
+            )
+            const response = yield* Effect.promise(async () => {
+              const deadline = Date.now() + 5_000
+              for (;;) {
+                try {
+                  return await fetch(`${url}/api/info`)
+                } catch (error) {
+                  if (Date.now() >= deadline) throw error
+                  await Bun.sleep(50)
+                }
               }
-            }
-          })
-          expect(response.status).toBe(401)
-          expect(process.env.PORKCODE_PASSWORD).toBeUndefined()
-          expect(process.env.PORKCODE_SERVER_PASSWORD).toBeUndefined()
-          yield* Fiber.interrupt(fiber)
-        }),
+            })
+            expect(response.status).toBe(401)
+            // Adoption is pinned by the subprocess test instead: Effect's default Config provider
+            // snapshots process.env when first built, so a shared-process suite that resolved
+            // Config before this test sets its env can never hand the in-process server the password.
+            expect(process.env.PORKCODE_PASSWORD).toBeUndefined()
+            expect(process.env.PORKCODE_SERVER_PASSWORD).toBeUndefined()
+            yield* Fiber.interrupt(fiber)
+          }),
+        ),
       )
     } finally {
       console.log = log
@@ -95,6 +110,17 @@ describe("serve password hygiene", () => {
       await fs.rm(root, { recursive: true, force: true })
     }
   })
+
+  test("adopts the password inherited from the environment", async () => {
+    await serve([], { PORKCODE_PASSWORD: "inherited-secret" }, async (url) => {
+      const unauthenticated = await fetch(`${url}/api/info`)
+      expect(unauthenticated.status).toBe(401)
+      const authorized = await fetch(`${url}/api/info`, {
+        headers: { authorization: `Basic ${Buffer.from("opencode:inherited-secret").toString("base64")}` },
+      })
+      expect(authorized.status).toBe(200)
+    })
+  }, SERVE_TIMEOUT)
 
   test("documents the opt-in in help", async () => {
     const root = await freshHome()
@@ -119,7 +145,11 @@ describe("serve password hygiene", () => {
   })
 })
 
-async function serve(args: ReadonlyArray<string>, overrides: Record<string, string> = {}) {
+async function serve(
+  args: ReadonlyArray<string>,
+  overrides: Record<string, string> = {},
+  probe?: (url: string) => Promise<void>,
+) {
   const root = await freshHome()
   const child = Bun.spawn([process.execPath, "run", entry, "serve", "--port", "0", ...args], {
     cwd: path.join(import.meta.dir, ".."),
@@ -148,6 +178,8 @@ async function serve(args: ReadonlyArray<string>, overrides: Record<string, stri
         }
         if (lines.some((line) => line.startsWith(listening))) break
       }
+      const listeningLine = lines.find((line) => line.startsWith(listening))
+      if (probe !== undefined && listeningLine !== undefined) await probe(listeningLine.slice(listening.length).trim())
     } finally {
       clearTimeout(deadline)
     }

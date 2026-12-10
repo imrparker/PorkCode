@@ -67,11 +67,12 @@ export namespace FSUtil {
       })
 
       const readFileStringSafe = Effect.fn("FileSystem.readFileStringSafe")(function* (path: string) {
-        return yield* fs
-          .readFileString(path)
-          .pipe(
-            Effect.catchIf((error) => error.reason._tag === "NotFound" || isAccessDenied(error), () => Effect.undefined),
-          )
+        return yield* fs.readFileString(path).pipe(
+          Effect.catchIf(
+            (error) => error.reason._tag === "NotFound" || isAccessDenied(error),
+            () => Effect.undefined,
+          ),
+        )
       })
 
       const isDir = Effect.fn("FileSystem.isDir")(function* (path: string) {
@@ -150,10 +151,18 @@ export namespace FSUtil {
         mode?: number,
       ) {
         // Rename replaces the link entry itself, so a symlinked path must be written through to its resolved target.
+        // realPath fails on a dangling link; readLink still names its intended target, so the write creates it through the link.
         const link = yield* fs.lstat(path).pipe(Effect.option)
         const target =
           Option.isSome(link) && link.value.type === "SymbolicLink"
-            ? yield* fs.realPath(path).pipe(Effect.orElseSucceed(() => path))
+            ? yield* fs.realPath(path).pipe(
+                Effect.catchCause(() =>
+                  fs.readLink(path).pipe(
+                    Effect.map((dest) => (isAbsolute(dest) ? dest : join(dirname(path), dest))),
+                    Effect.catchCause(() => Effect.succeed(path)),
+                  ),
+                ),
+              )
             : path
         // Same-directory staging keeps the rename on one filesystem; the random suffix avoids writer collisions.
         const temporary = `${target}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`
@@ -270,10 +279,7 @@ export namespace FSUtil {
     if (error.reason._tag === "PermissionDenied") return true
     const cause = error.reason.cause
     return (
-      error.reason._tag === "Unknown" &&
-      cause instanceof globalThis.Error &&
-      "code" in cause &&
-      cause.code === "EPERM"
+      error.reason._tag === "Unknown" && cause instanceof globalThis.Error && "code" in cause && cause.code === "EPERM"
     )
   }
 
