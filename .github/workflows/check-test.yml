@@ -61,4 +61,5 @@ jobs:
       - name: Unit tests
         run: |
           # The generic turbo `test` task covers every package (root `bun test` deliberately exits 1).
-          bun turbo test --concurrency=3
+          # --continue reports every failing suite in one run instead of stopping at the first.
+          bun turbo test --concurrency=3 --continue
