@@ -39,3 +39,15 @@ export const DateTimeUtcFromMillis = Schema.Finite.pipe(
     encode: SchemaGetter.transform((value) => DateTime.toEpochMillis(value)),
   }),
 )
+
+/** The farthest-future timestamp a client may claim (year 2100); stored rows keep the unbounded type. */
+export const MaxTimestampMillis = Date.UTC(2100, 0, 1)
+
+/** {@link DateTimeUtcFromMillis} restricted to non-negative values up to {@link MaxTimestampMillis}, for client input. */
+export const BoundedDateTimeUtcFromMillis = Schema.Finite.pipe(
+  Schema.check(Schema.isBetween({ minimum: 0, maximum: MaxTimestampMillis })),
+  Schema.decodeTo(Schema.DateTimeUtc, {
+    decode: SchemaGetter.transform((value) => DateTime.makeUnsafe(value)),
+    encode: SchemaGetter.transform((value) => DateTime.toEpochMillis(value)),
+  }),
+)

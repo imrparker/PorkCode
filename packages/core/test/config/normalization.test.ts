@@ -107,6 +107,64 @@ describe("ConfigNormalize", () => {
     expect(result.agents?.reviewer?.system).toBe("Use V2")
   })
 
+  test("diagnoses unknown top-level and closed-nested keys while the valid siblings still load", () => {
+    const result = normalized({
+      modle: "anthropic/claude",
+      shell: "zsh",
+      compaction: { auto: true, automatc: true },
+      watcher: { ignore: ["node_modules"], ignoreCase: true },
+      experimental: { todo: true, todoo: true },
+      skills: { paths: ["/tmp/skills"], path: ["/tmp/other"] },
+    })
+    expect(result.diagnostics).toEqual([
+      { kind: "invalid", path: ["modle"], message: "ignored unrecognized configuration key" },
+      { kind: "invalid", path: ["compaction", "automatc"], message: "ignored unrecognized configuration key" },
+      { kind: "invalid", path: ["watcher", "ignoreCase"], message: "ignored unrecognized configuration key" },
+      { kind: "invalid", path: ["skills", "path"], message: "ignored unrecognized configuration key" },
+      { kind: "invalid", path: ["experimental", "todoo"], message: "ignored unrecognized configuration key" },
+    ])
+    expect(result.encoded.shell).toBe("zsh")
+    expect(result.encoded.compaction).toEqual({ auto: true })
+    expect(Schema.decodeUnknownSync(Info)(result.encoded).shell).toBe("zsh")
+  })
+
+  test("a config using only recognized native, legacy, and alias keys produces no diagnostics", () => {
+    const result = normalized({
+      $schema: "https://example.invalid/porkcode.json",
+      shell: "zsh",
+      model: "anthropic/claude",
+      snapshot: true,
+      autoupdate: "notify",
+      autoshare: true,
+      attachment: {},
+      reference: {},
+      references: {},
+      command: {},
+      commands: {},
+      agent: {},
+      agents: {},
+      mode: {},
+      small_model: "anthropic/claude",
+      provider: {},
+      providers: {},
+      tools: {},
+      permission: "allow",
+      permissions: [],
+      plugin: [],
+      plugins: [],
+      enabled_providers: [],
+      disabled_providers: [],
+      skills: { paths: ["/tmp/skills"] },
+      instructions: [],
+      watcher: { ignore: [] },
+      compaction: { auto: true, keep: { tokens: 500 }, buffer: "20%", preserve_recent_tokens: 500 },
+      experimental: { codemodeVm: false, all_flags: false, todo: true },
+      mcp: {},
+      policies: [],
+    })
+    expect(result.diagnostics).toEqual([])
+  })
+
   test("canonicalizes transformed native values through decode then encode", () => {
     const result = normalized({ warming: { interval: "4 minutes", duration: "30 minutes" } })
     expect(result.encoded.warming).toEqual({ interval: "240000 millis", duration: "1800000 millis" })

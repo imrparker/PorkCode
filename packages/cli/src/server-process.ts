@@ -4,7 +4,7 @@ import { NodeServices } from "@effect/platform-node"
 import { Service } from "@opencode/client/effect/service"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { Global } from "@opencode/util/global"
-import { PORKCODE_ARTIFACT, PORKCODE_CHANNEL, PORKCODE_VERSION } from "./version"
+import { PORKCODE_APP_CHANNEL, PORKCODE_ARTIFACT, PORKCODE_VERSION } from "./version"
 import { AppProcess } from "@opencode/util/process"
 import { randomBytes, randomUUID } from "node:crypto"
 import { Effect, Option, Redacted, Schema } from "effect"
@@ -103,7 +103,7 @@ const processEffect = Effect.fnUntraced(function* (options: Options) {
           app: {
             name: process.env.PORKCODE_CLIENT ?? PORKCODE_ARTIFACT,
             version: PORKCODE_VERSION,
-            channel: PORKCODE_CHANNEL,
+            channel: PORKCODE_APP_CHANNEL,
           },
           hostname,
           port,

@@ -2,7 +2,7 @@ export * as SessionRunnerLLM from "./llm.js"
 
 import { Message } from "@opencode/ai/effect"
 import { and, desc, eq, inArray, sql } from "drizzle-orm"
-import { Cause, Effect, Exit, FiberMap, Layer } from "effect"
+import { Cause, Effect, Exit, FiberMap, Layer, Stream } from "effect"
 import { Database } from "../../database/database.js"
 import { Bus } from "../../bus.js"
 import { LocationLifecycle } from "../../location-lifecycle.js"
@@ -62,6 +62,16 @@ const layer = Layer.effect(
     // Sessions whose provider rejected a prompt as too long. Concurrent title generation stays off until a
     // compaction recovers capacity, so an engine that just reported a full context never takes two requests at once.
     const overflowed = new Set<SessionSchema.ID>()
+    // Deletion releases per-Session state: a reused ID must not inherit overflow suppression or an in-flight title.
+    yield* bus.subscribe(SessionEvent.Deleted).pipe(
+      Stream.runForEach((event) =>
+        Effect.gen(function* () {
+          overflowed.delete(event.data.sessionID)
+          yield* FiberMap.remove(titles, event.data.sessionID)
+        }),
+      ),
+      Effect.forkScoped({ startImmediately: true }),
+    )
 
     // Each drain is one turn and starts its own trace, whatever fiber woke it.
     const drain = Effect.fn("SessionRunner.drain", { root: true })(function* (input: DrainInput) {
