@@ -77,19 +77,21 @@ export const Plugin = define({
           'Fast agent specialized for exploring codebases. Use this when you need to quickly find files by patterns (eg. "src/components/**/*.tsx"), search code for keywords (eg. "API endpoints"), or answer questions about the codebase (eg. "how do API endpoints work?"). When calling this agent, specify the desired thoroughness level: "quick" for basic searches, "medium" for moderate exploration, or "very thorough" for comprehensive analysis across multiple locations and naming conventions.'
         item.system = PROMPT_EXPLORE
         item.mode = "subagent"
+        // Explore reads untrusted content, so only in-project reads stay unattended;
+        // `external_directory` is the gate FileAccess raises beyond the project root.
         item.permissions.push(
           { action: "*", resource: "*", effect: "deny" },
-          { action: "shell", resource: "*", effect: "allow" },
           { action: "grep", resource: "*", effect: "allow" },
           { action: "glob", resource: "*", effect: "allow" },
-          { action: "webfetch", resource: "*", effect: "allow" },
-          { action: "websearch", resource: "*", effect: "allow" },
           { action: "read", resource: "*", effect: "allow" },
           { action: "read", resource: "*.env", effect: "ask" },
           { action: "read", resource: "*.env.*", effect: "ask" },
           { action: "read", resource: "*.env.example", effect: "allow" },
+          { action: "shell", resource: "*", effect: "ask" },
+          { action: "webfetch", resource: "*", effect: "ask" },
+          { action: "websearch", resource: "*", effect: "ask" },
+          { action: "external_directory", resource: "*", effect: "ask" },
           { action: "subagent", resource: "*", effect: "deny" },
-          { action: "external_directory", resource: "*", effect: "allow" },
         )
       })
 

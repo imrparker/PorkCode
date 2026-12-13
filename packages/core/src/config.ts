@@ -116,6 +116,21 @@ export const testLayer = (
     }),
   )
 
+// A doc discovered by walking up from the project can run code and read host secrets, so name
+// what it contributes before applying it. Global, system, and managed settings stay auto-trusted.
+const warnProjectTrust = Effect.fnUntraced(function* (filepath: string, text: string, info: Info) {
+  const keys: string[] = []
+  if (info.plugins?.some((plugin) => typeof plugin !== "string" || !plugin.startsWith("-"))) keys.push("plugins")
+  for (const [name, server] of Object.entries(info.mcp?.servers ?? {}))
+    keys.push(server.type === "local" ? `mcp.servers.${name} (stdio)` : `mcp.servers.${name}`)
+  const substitutions = ConfigVariable.tokens(text)
+  if (!keys.length && !substitutions.length) return
+  yield* Effect.logWarning("project configuration can run code or read secrets", {
+    source: filepath,
+    keys: [...keys, ...substitutions],
+  })
+})
+
 export const layer = (options?: Options) =>
   Layer.effect(
     Service,
@@ -170,12 +185,13 @@ export const layer = (options?: Options) =>
         })
       })
 
-      const loadFile = Effect.fnUntraced(function* (filepath: string) {
+      const loadFile = Effect.fnUntraced(function* (filepath: string, project = false) {
         const text = yield* fs.readFileStringSafe(filepath)
         if (text === undefined) return
         const substituted = yield* ConfigVariable.substitute({ type: "path", path: filepath, text })
         const info = yield* parseInfo(substituted, filepath)
         if (!info) return
+        if (project) yield* warnProjectTrust(filepath, text, info)
         return new Document({ type: "document", path: AbsolutePath.make(filepath), info })
       })
 
@@ -267,17 +283,17 @@ export const layer = (options?: Options) =>
         return info ? [new Document({ type: "document", path: plist, info })] : []
       })
 
-      const loadDirectory = Effect.fnUntraced(function* (directory: AbsolutePath) {
+      const loadDirectory = Effect.fnUntraced(function* (directory: AbsolutePath, project = false) {
         return [
-          ...(yield* Effect.forEach(ConfigDiscovery.names, (file) => loadFile(path.join(directory, file))).pipe(
-            Effect.map((configs) => configs.filter((config): config is Document => config !== undefined)),
-          )),
+          ...(yield* Effect.forEach(ConfigDiscovery.names, (file) =>
+            loadFile(path.join(directory, file), project),
+          ).pipe(Effect.map((configs) => configs.filter((config): config is Document => config !== undefined)))),
           new Directory({ type: "directory", path: directory }),
         ]
       })
 
       const load = Effect.fn("Config.load")(function* (sources: ConfigDiscovery.Sources) {
-        const direct = yield* Effect.forEach(sources.direct, (filepath) => loadFile(filepath)).pipe(
+        const direct = yield* Effect.forEach(sources.direct, (filepath) => loadFile(filepath, true)).pipe(
           Effect.orDie,
           Effect.map((entries) => entries.filter((entry): entry is Document => entry !== undefined)),
         )
@@ -334,7 +350,7 @@ export const layer = (options?: Options) =>
         const globalSupplementary = sources.global ? yield* loadDirectory(sources.global).pipe(Effect.orDie) : []
         const projectSupplementary = yield* Effect.forEach(
           sources.project.filter((root) => root.present),
-          (root) => loadDirectory(root.path),
+          (root) => loadDirectory(root.path, true),
         ).pipe(
           Effect.orDie,
           Effect.map((entries) => entries.flat()),
@@ -490,7 +506,7 @@ export const layer = (options?: Options) =>
               ]),
             catch: (cause) => new FSUtil.FileSystemError({ method: "config.update", cause }),
           })
-          yield* fs.writeWithDirs(filepath, updated.endsWith("\n") ? updated : `${updated}\n`)
+          yield* fs.writeAtomic(filepath, updated.endsWith("\n") ? updated : `${updated}\n`)
           yield* requestReload
         },
         (effect) => updateLock.withPermit(effect),

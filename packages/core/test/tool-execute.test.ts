@@ -135,6 +135,32 @@ test("foreign typed failures settle as Tool.Error at the untrusted boundary", as
   expect(error.message).toBe("transport died")
 })
 
+test("execute caps a looping program's tool calls below the loop", async () => {
+  let calls = 0
+  const counter: Info = {
+    name: "counter",
+    description: "Count one call",
+    input: Schema.Struct({}),
+    output: Schema.String,
+    execute: () =>
+      Effect.sync(() => {
+        calls += 1
+        return { output: "counted" }
+      }),
+  }
+
+  const result = await Effect.runPromise(
+    createCodeMode(new Map([["counter", counter]])).execute(
+      { code: "for (let i = 0; i < 1000; i++) await tools.counter({})" },
+      context,
+    ),
+  )
+
+  expect(result.output.error).toBe(true)
+  expect(result.output.output).toContain("tool-call limit")
+  expect(calls).toBeLessThan(1000)
+})
+
 describe.each([
   ["experimental.codemode_vm off (legacy)", false],
   ["experimental.codemode_vm on (vm)", true],

@@ -23,7 +23,7 @@ Options:
 
 Examples:
     ./install --binary /path/to/porkcode
-    curl -fsSL https://raw.githubusercontent.com/imrparker/PorkCode/develop/install | bash -s -- --binary /path/to/porkcode
+    curl -fsSL https://raw.githubusercontent.com/imrparker/PorkCode/prod/install | bash -s -- --binary /path/to/porkcode
 EOF
 }
 

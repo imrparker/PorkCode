@@ -1013,9 +1013,10 @@ describe("SessionInbox command contracts", () => {
         }),
       )
       yield* admission.steer(input)
-      expect(yield* admission.steer(input).pipe(Effect.flip)).toBeInstanceOf(SessionInbox.LifecycleConflict)
+      // Repeating a delivery mutation is a retry no-op, not a conflict.
+      yield* admission.steer(input)
       yield* admission.queue(input)
-      expect(yield* admission.queue(input).pipe(Effect.flip)).toBeInstanceOf(SessionInbox.LifecycleConflict)
+      yield* admission.queue(input)
       yield* admission.cancel(input)
       expect(yield* admission.cancel(input).pipe(Effect.flip)).toBeInstanceOf(SessionInbox.LifecycleConflict)
       expect(yield* SessionInbox.list(fixture.db, sessionID)).toEqual([])

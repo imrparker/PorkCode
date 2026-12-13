@@ -4,7 +4,7 @@ import { NodeServices } from "@effect/platform-node"
 import { Service } from "@opencode/client/effect/service"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { Global } from "@opencode/util/global"
-import { PORKCODE_ARTIFACT, PORKCODE_CHANNEL, PORKCODE_VERSION } from "./version"
+import { PORKCODE_APP_CHANNEL, PORKCODE_ARTIFACT, PORKCODE_VERSION } from "./version"
 import { AppProcess } from "@opencode/util/process"
 import { randomBytes, randomUUID } from "node:crypto"
 import { Effect, Option, Redacted, Schema } from "effect"
@@ -27,6 +27,8 @@ export type Options = {
   readonly hostname?: string
   readonly port?: number
   readonly cors?: readonly string[]
+  /** Print the generated password to stdout in foreground mode; off by default (stdout ends up in scrollback, recordings, CI logs). */
+  readonly showPassword?: boolean
 }
 
 // The process effect lives until server shutdown; tracing it would parent every request to one process-lifetime trace.
@@ -83,11 +85,9 @@ const processEffect = Effect.fnUntraced(function* (options: Options) {
         yield* RetainedImage.retain(global.cache, "service")
       const { start } = yield* Effect.promise(() => import("@opencode/server/process"))
       const environmentPassword = yield* Env.password
-      // Keep the lease credential out of the environment inherited by tools.
-      if (options.mode === "stdio") {
-        delete process.env.PORKCODE_PASSWORD
-        delete process.env.PORKCODE_SERVER_PASSWORD
-      }
+      // Keep the lease credential out of the environment inherited by tools (they spawn in every mode).
+      delete process.env.PORKCODE_PASSWORD
+      delete process.env.PORKCODE_SERVER_PASSWORD
       const password =
         options.mode === "service"
           ? config.password || randomBytes(32).toString("base64url")
@@ -103,7 +103,7 @@ const processEffect = Effect.fnUntraced(function* (options: Options) {
           app: {
             name: process.env.PORKCODE_CLIENT ?? PORKCODE_ARTIFACT,
             version: PORKCODE_VERSION,
-            channel: PORKCODE_CHANNEL,
+            channel: PORKCODE_APP_CHANNEL,
           },
           hostname,
           port,
@@ -209,7 +209,12 @@ const processEffect = Effect.fnUntraced(function* (options: Options) {
       }
       const url = HttpServer.formatAddress(server.address)
       console.log(options.mode === "stdio" ? JSON.stringify({ url }) : `server listening on ${url}`)
-      if (foreground && !environmentPassword) console.log(`server password ${password}`)
+      if (foreground && !environmentPassword)
+        console.log(
+          options.showPassword
+            ? `server password ${password}`
+            : "the server password is hidden; start with --show-password to print it, or set PORKCODE_PASSWORD first",
+        )
       return yield* options.mode === "service"
         ? server.shutdown
         : options.mode === "stdio"

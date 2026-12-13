@@ -3,7 +3,7 @@ export * as ConfigInstructionPlugin from "./instruction.js"
 import { define } from "@opencode/plugin/effect/plugin"
 import { FSUtil } from "@opencode/util/fs-util"
 import { Global } from "@opencode/util/global"
-import { sameDirectory } from "@opencode/util/path"
+import { isWatchRestricted, sameDirectory } from "@opencode/util/path"
 import path, { dirname, join } from "path"
 import { Effect, FiberMap, PubSub, Semaphore, Stream } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
@@ -46,16 +46,22 @@ export const Plugin = define({
       }
 
       const publish = (update: Watcher.Update) => PubSub.publish(changes, update.path).pipe(Effect.asVoid)
+      const ancestors = project
+        ? ancestorDirectories(start, stop)
+            .map((directory) => join(directory, "AGENTS.md"))
+            .filter((file) => discovery.global || file !== globalFile)
+        : []
+      // Restricted trees earn a watch only when an instruction file is actually there.
+      const watched = yield* Effect.filter(
+        ancestors,
+        (file) =>
+          dirname(file) === start || !isWatchRestricted(dirname(file), home)
+            ? Effect.succeed(true)
+            : fs.isFile(file),
+      )
       // The ancestor walk can reach the global file when the location sits
       // beneath the global config dir; global: false excludes it there too.
-      const candidates = [
-        ...(discovery.global ? [globalFile] : []),
-        ...(project
-          ? ancestorDirectories(start, stop)
-              .map((directory) => join(directory, "AGENTS.md"))
-              .filter((file) => discovery.global || file !== globalFile)
-          : []),
-      ]
+      const candidates = [...(discovery.global ? [globalFile] : []), ...watched]
       for (const file of new Set(candidates)) {
         const updates = yield* watcher.subscribe({ path: file, type: "file" })
         yield* updates.pipe(Stream.runForEach(publish), Effect.forkScoped({ startImmediately: true }))

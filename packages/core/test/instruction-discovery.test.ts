@@ -286,6 +286,44 @@ describe("ConfigInstructionPlugin.Plugin", () => {
     ),
   )
 
+  it.live("watches a protected home folder's AGENTS.md only when it exists", () =>
+    tmpdirScoped().pipe(
+      Effect.flatMap((tmp) => {
+        const global = path.join(tmp.path, "global")
+        const home = path.join(tmp.path, "home")
+        const documents = path.join(home, "Documents")
+        const project = path.join(documents, "repo")
+        const documentsFile = path.join(documents, "AGENTS.md")
+        const activate = () =>
+          Effect.provide(
+            Effect.gen(function* () {
+              yield* start()
+              return yield* Watcher.Test
+            }),
+            instructionLayer({
+              config: global,
+              home,
+              locationServiceLayer: Layer.succeed(
+                Location.Service,
+                Location.Service.of(location({ directory: AbsolutePath.make(project) })),
+              ),
+            }),
+          )
+        return Effect.gen(function* () {
+          yield* Effect.promise(() => fs.mkdir(project, { recursive: true }))
+          const first = yield* activate()
+          expect(yield* first.subscriptions()).not.toContainEqual({ path: documentsFile, type: "file" })
+          expect(yield* first.subscriptions()).toContainEqual({ path: path.join(project, "AGENTS.md"), type: "file" })
+          expect(yield* first.subscriptions()).toContainEqual({ path: path.join(home, "AGENTS.md"), type: "file" })
+
+          yield* Effect.promise(() => fs.writeFile(documentsFile, "protected"))
+          const second = yield* activate()
+          expect(yield* second.subscriptions()).toContainEqual({ path: documentsFile, type: "file" })
+        })
+      }),
+    ),
+  )
+
   it.live("loads configured files, globs, home paths, and URLs alongside AGENTS.md", () =>
     tmpdirScoped().pipe(
       Effect.flatMap((tmp) => {

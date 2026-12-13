@@ -2431,6 +2431,7 @@ export type ConfigEntry =
                   command: Array<string>
                   cwd?: string
                   environment?: { [x: string]: string }
+                  fullEnv?: boolean
                   disabled?: boolean
                   codemode?: boolean
                   timeout?: { startup?: number; catalog?: number; execution?: number }
@@ -4112,6 +4113,7 @@ export type ExperimentalMcpAddInput = {
         readonly command: ReadonlyArray<string>
         readonly cwd?: string
         readonly environment?: { readonly [x: string]: string }
+        readonly fullEnv?: boolean
         readonly disabled?: boolean
         readonly codemode?: boolean
         readonly timeout?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }

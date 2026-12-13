@@ -10,9 +10,9 @@ set -euo pipefail
 # the current source for your platform and place the binary on PATH.
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/imrparker/PorkCode/develop/patches/install-korean-ime-fix.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/imrparker/PorkCode/develop/script/install-korean-ime-fix.sh | bash
 #   # or from a cloned repo:
-#   ./patches/install-korean-ime-fix.sh
+#   ./script/install-korean-ime-fix.sh
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'

@@ -606,6 +606,12 @@ const Root = Spec.make(typeof PORKCODE_CLI_NAME === "string" ? PORKCODE_CLI_NAME
         ),
         service: Flag.Boolean("service").pipe(Flag.withDefault(false)),
         stdio: Flag.Boolean("stdio").pipe(Flag.withDefault(false)),
+        showPassword: Flag.Boolean("show-password").pipe(
+          Flag.withDescription(
+            "Print the generated server password to stdout (terminal scrollback, recordings and CI logs keep it)",
+          ),
+          Flag.withDefault(false),
+        ),
       },
     }),
   ],

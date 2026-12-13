@@ -167,6 +167,16 @@ export function createFetch(override?: FetchHandler, events?: ReturnType<typeof 
     if (url.pathname === "/session") return json([])
     if (url.pathname === "/vcs") return json({ branch: "main" })
     if (url.pathname === "/api/experimental/migration/v1") return json({ status: "completed" })
+    // The sidebar and the stats poster fetch the cost estimate on every render; steps 0 keeps the UI empty.
+    if (url.pathname === "/api/experimental/pricing/what-if")
+      return json({
+        data: {
+          asOf: 0,
+          steps: 0,
+          tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+          comparisons: [],
+        },
+      })
     // The prompt footer reads the routed session's goal from the goal plugin's RPC; no fixture sets one.
     if (url.pathname === "/api/rpc/opencode.goal/get") return json({ output: null })
     throw new Error(`unexpected request: ${url.pathname}`)

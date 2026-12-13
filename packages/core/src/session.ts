@@ -240,7 +240,10 @@ export interface Interface {
   readonly active: Effect.Effect<ReadonlySet<SessionSchema.ID>>
   readonly background: (sessionID: SessionSchema.ID) => Effect.Effect<void, NotFoundError>
   readonly resume: (sessionID: SessionSchema.ID) => Effect.Effect<void, NotFoundError | SessionRunner.RunError>
-  readonly interrupt: (sessionID: SessionSchema.ID, options?: { readonly resume?: boolean }) => Effect.Effect<boolean>
+  readonly interrupt: (
+    sessionID: SessionSchema.ID,
+    options?: { readonly resume?: boolean },
+  ) => Effect.Effect<boolean, NotFoundError>
   readonly synthetic: (
     input: Parameters<Session.Handle["synthetic"]>[0] & { sessionID: SessionSchema.ID },
   ) => ReturnType<Session.Handle["synthetic"]>
@@ -390,15 +393,31 @@ const layer = Layer.effect(
       view: (input) => sessions.forSession(input.sessionID).view(input),
       remove: Effect.fn("Session.remove")(function* (sessionID) {
         yield* result.get(sessionID)
-        yield* execution.interrupt(sessionID)
-        yield* execution.awaitIdle(sessionID)
-        yield* jobs.cancelSession(sessionID)
-        yield* transport.close(sessionID)
-        const children = yield* store.list({ parentID: sessionID })
-        yield* Effect.forEach(children, (child) => result.remove(child.id), { concurrency: 1, discard: true })
-        yield* environments.clear(sessionID)
-        yield* bus.publish(SessionEvent.Deleted, { sessionID })
-        yield* bus.remove(sessionID)
+        // The fenced finalizer lifts the fence before the failure handler below runs, so the
+        // re-wake is not swallowed: a failed removal leaves the Session alive, and wakes admitted
+        // while it was fenced never restart on their own. Liveness reads the store, not
+        // `result.get`, which dies NotFound once a deletion published.
+        yield* SessionExecution.fenced(
+          sessionID,
+          Effect.gen(function* () {
+            yield* execution.interrupt(sessionID)
+            yield* execution.awaitIdle(sessionID)
+            yield* jobs.cancelSession(sessionID)
+            yield* transport.close(sessionID)
+            const children = yield* store.list({ parentID: sessionID })
+            yield* Effect.forEach(children, (child) => result.remove(child.id), { concurrency: 1, discard: true })
+            yield* environments.clear(sessionID)
+            yield* bus.publish(SessionEvent.Deleted, { sessionID })
+            yield* bus.remove(sessionID)
+          }),
+        ).pipe(
+          Effect.catchCause((cause) =>
+            Effect.gen(function* () {
+              if (yield* store.get(sessionID)) yield* execution.wake(sessionID).pipe(Effect.ignore)
+              return yield* Effect.failCause(cause)
+            }),
+          ),
+        )
       }),
       list: Effect.fn("Session.list")(function* (input = {}) {
         const filter =

@@ -1,0 +1,72 @@
+name: check-test
+
+# The repo's automated gate: lint, types, unit tests. Release publishing stays in release-desktop.yml;
+# making this a required check on develop/prod is a branch-protection setting.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - develop
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# PR pushes cancel stale runs; develop pushes keep their own group so every commit gets a verdict.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: lint, typecheck and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Check patches
+        run: bun script/check-patches.ts
+
+      - name: Configure git identity
+        run: |
+          # Repository tests commit as themselves; core and cli replace HOME, so this only reaches the rest.
+          git config --global user.email "ci@porkcode.local"
+          git config --global user.name "PorkCode CI"
+
+      - name: Lint
+        run: bun run lint
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Install ripgrep
+        run: |
+          # Core's search tests execute the real rg. Without one on PATH, RipgrepBinary falls
+          # back to fetching the pinned release, and the core test harness blocks that download.
+          sudo apt-get update
+          sudo apt-get install -y ripgrep
+
+      - name: Unit tests
+        run: |
+          # The generic turbo `test` task covers every package (root `bun test` deliberately exits 1).
+          # --continue reports every failing suite in one run instead of stopping at the first.
+          bun turbo test --concurrency=3 --continue

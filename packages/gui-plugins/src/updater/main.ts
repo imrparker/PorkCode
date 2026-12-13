@@ -96,8 +96,9 @@ const setup: Plugin.MainSetup = async (ctx) => {
       return
     }
 
-    // An unsigned macOS build offers the release download instead of a staged install. Opening it in the browser is
-    // itself the feedback, and the Updates section keeps offering the download until it is installed.
+    // A macOS build outside an Applications directory — translocated or renamed — offers the release download
+    // instead of a staged install. Opening it in the browser is itself the feedback, and the Updates section
+    // keeps offering the download until it is installed.
     if (state.status === "download-required")
       return yield* updater.install.pipe(
         Effect.catch((error) => Effect.logWarning("update download did not open", { message: error.message })),

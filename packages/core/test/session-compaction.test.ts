@@ -47,6 +47,7 @@ import { DateTime, Deferred, Effect, Fiber, Layer, Schema, Stream } from "effect
 import { TestClock } from "effect/testing"
 import { asc, eq, inArray, sql } from "drizzle-orm"
 import { testEffect } from "./lib/effect"
+import { drain } from "./lib/clock"
 
 let requests: LLMRequest[] = []
 /** Runs before a request's response streams; tests hold it back to keep a background summary in flight. */
@@ -1273,6 +1274,32 @@ it.effect("automatic compaction swaps in the background summary without another 
         Bus.versionedType(SessionEvent.Compaction.Ended.type, 1),
       ].toSorted(),
     )
+  }),
+)
+
+it.effect("deleting a session releases its held background summary", () =>
+  Effect.gen(function* () {
+    requests = []
+    const bus = yield* Bus.Service
+    const compaction = yield* enablePrecompute
+    const sessionID = Session.ID.make("ses_precompute_deleted")
+    const session = yield* insertSession(sessionID)
+    const history = precomputeHistory()
+
+    yield* compaction.precompute(Effect.succeed(loaded(session, history.near)))
+    yield* drain
+    expect(requests).toHaveLength(1)
+
+    yield* bus.publish(SessionEvent.Deleted, { sessionID })
+    yield* drain
+
+    // A Session recreated under the deleted ID summarizes anew instead of swapping in the dead summary.
+    yield* insertSession(sessionID)
+    expect(yield* compaction.compact({ reason: "auto", context: loaded(session, history.due) })).toEqual({
+      status: "completed",
+    })
+    expect(requests).toHaveLength(2)
+    expect(JSON.stringify(requests[1].messages)).toContain("Second question")
   }),
 )
 

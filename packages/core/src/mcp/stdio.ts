@@ -18,21 +18,55 @@ const MAX_FRAME_BYTES = 16 * 1024 * 1024
 const EXIT_WAIT = Duration.seconds(1)
 const STDERR_TAIL = 1_000
 
+// Stdio servers are third-party code: only these host vars pass by default; `fullEnv` opts into full passthrough.
+const ENVIRONMENT_ALLOWLIST = new Set([
+  "PATH",
+  "HOME",
+  "USER",
+  "USERPROFILE",
+  "LOGNAME",
+  "SHELL",
+  "TERM",
+  "LANG",
+  "TMPDIR",
+  "TMP",
+  "TEMP",
+  "SYSTEMROOT",
+  "WINDIR",
+  "COMSPEC",
+  "PATHEXT",
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "NO_PROXY",
+  "ALL_PROXY",
+  "FTP_PROXY",
+])
+const ENVIRONMENT_ALLOWLIST_PREFIXES = ["LC_", "XDG_"]
+
+const mcpSpawnEnvironment = (host: Record<string, string | undefined>) =>
+  Object.fromEntries(
+    Object.entries(host).filter(([name, value]) => {
+      if (value === undefined) return false
+      const upper = name.toUpperCase()
+      return ENVIRONMENT_ALLOWLIST.has(upper) || ENVIRONMENT_ALLOWLIST_PREFIXES.some((prefix) => upper.startsWith(prefix))
+    }),
+  )
+
 export interface Options {
   /** Server name; only used to attribute logs. */
   readonly server: string
   readonly command: string
   readonly args: ReadonlyArray<string>
   readonly cwd: string
-  /**
-   * Environment declared by the server config, and nothing else.
-   *
-   * The host environment is merged in by the spawner via `extendEnv`, which keeps the merge on the
-   * side that actually runs the process: the local driver extends with the host's `process.env`
-   * (what the MCP SDK's transport did), while a workspace driver extends with the sandbox's own
-   * environment. Host variables therefore never cross the seam into a remote workspace.
-   */
+  /** Server-declared env; merged over the spawn base, so declared values win. */
   readonly environment: Record<string, string>
+  /** Opt in to full environment passthrough instead of the allowlist. */
+  readonly fullEnv?: boolean
+  /**
+   * Host env, present only for host-plane spawns (allowlist-filtered). Remote planes pass nothing
+   * and merge their own sandbox env — no host variable crosses that seam.
+   */
+  readonly hostEnvironment?: Record<string, string | undefined>
 }
 
 /**
@@ -100,11 +134,13 @@ export const make = Effect.fnUntraced(function* (options: Options) {
       state.phase = "starting"
       startup = Effect.runPromise(
         Effect.gen(function* () {
+          // `host === undefined` (fullEnv, or a remote plane) keeps the spawner's plane-env merge.
+          const host = options.fullEnv === true ? undefined : options.hostEnvironment
           const handle = yield* environment.spawner.spawn(
             ChildProcess.make(options.command, [...options.args], {
               cwd: options.cwd,
-              env: options.environment,
-              extendEnv: true,
+              env: host === undefined ? options.environment : { ...mcpSpawnEnvironment(host), ...options.environment },
+              extendEnv: host === undefined,
               stdin: { stream: Stream.encodeText(Stream.fromQueue(outgoing)), endOnDone: true },
               stdout: "pipe",
               stderr: "pipe",

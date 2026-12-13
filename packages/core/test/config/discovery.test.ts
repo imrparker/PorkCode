@@ -24,6 +24,7 @@ function discoverWith(
   directory: string,
   projectDirectory = directory,
   wrapFs?: (base: FSUtil.Interface) => Partial<FSUtil.Interface>,
+  home = path.join(root, "global", "home"),
 ) {
   const globalDir = path.join(root, "global")
   const fsLayer = wrapFs
@@ -37,7 +38,7 @@ function discoverWith(
     Effect.provide(
       Layer.mergeAll(
         fsLayer,
-        Global.layerWith({ config: globalDir, home: path.join(globalDir, "home") }),
+        Global.layerWith({ config: globalDir, home }),
         Layer.succeed(
           Location.Service,
           Location.Service.of(
@@ -143,6 +144,36 @@ describe("ConfigDiscovery.discover", () => {
             path: AbsolutePath.make(path.join(project, ".porkcode")),
             present: true,
           })
+        }),
+      ),
+    ),
+  )
+
+  it.live("keeps absent candidates out of protected home directories", () =>
+    Effect.acquireDisposable(Effect.promise(() => tmpdir())).pipe(
+      Effect.flatMap((tmp) =>
+        Effect.gen(function* () {
+          const root = yield* Effect.promise(() => fs.realpath(tmp.path))
+          const home = path.join(root, "home")
+          const documents = path.join(home, "Documents")
+          const project = path.join(documents, "repo")
+          yield* Effect.promise(() => fs.mkdir(project, { recursive: true }))
+
+          const sources = yield* discoverWith(root, project, project, undefined, home)
+          const at = (directory: string) => (item: string) => path.dirname(item) === directory
+          expect(sources.direct.filter(at(documents))).toEqual([])
+          expect(sources.claude.filter(at(documents))).toEqual([])
+          expect(sources.agents.filter(at(documents))).toEqual([])
+          expect(sources.project.filter((entry) => at(documents)(entry.path))).toEqual([])
+          expect(sources.direct).toContain(AbsolutePath.make(path.join(project, "porkcode.jsonc")))
+          expect(sources.project).toContainEqual({
+            path: AbsolutePath.make(path.join(project, ".porkcode")),
+            present: false,
+          })
+
+          yield* Effect.promise(() => fs.writeFile(path.join(documents, "porkcode.json"), "{}"))
+          const again = yield* discoverWith(root, project, project, undefined, home)
+          expect(again.direct).toContain(AbsolutePath.make(path.join(documents, "porkcode.json")))
         }),
       ),
     ),

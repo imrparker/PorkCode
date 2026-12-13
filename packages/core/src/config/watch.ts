@@ -12,7 +12,8 @@ export function plan(sources: ConfigDiscovery.Sources) {
     ...sources.project.filter((root) => root.present).map((root) => root.path),
   ]
   const files = [
-    ...(sources.system ? [sources.system.path] : []),
+    // An absent system directory must not drag its protected parent into a watch.
+    ...(sources.system?.present ? [sources.system.path] : []),
     ...sources.direct,
     ...sources.project.map((root) => root.path),
     ...sources.claude,

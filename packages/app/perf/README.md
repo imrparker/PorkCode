@@ -175,7 +175,7 @@ strobe bench packages/app/perf/timeline.bench.ts --filter "scroll*" --bisect <go
 - `apps` are the desktop profiles. Strobe gives every launch a private home; a profile adds what the desktop needs on
   top: its own database and config, a private service port, a file where the updater keeps its download cache
   (otherwise an older channel downloads the next release mid-run and looks like it idles at 10% CPU), the user's
-  service registration as guarded state (strobe stops if it changes), and the `opencode://` key, which strobe saves
+  service registration as guarded state (strobe stops if it changes), and the `porkcode://` key, which strobe saves
   and restores around each launch. The Dev channel has no profile on purpose. A source build is packed with
   `PORKCODE_CHANNEL=beta` or `prod` and passed as `exe:<path>`; packing needs the fork CLI in `packages/cli/dist` first,
   as `packages/desktop/README.md` describes.

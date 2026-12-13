@@ -22,6 +22,16 @@ type SubstituteInput = ParseSource & {
   env?: Record<string, string>
 }
 
+/** The {env:}/{file:} tokens in config text, skipping the // comments substitution ignores. */
+export const tokens = (text: string): string[] =>
+  [...text.matchAll(/\{(?:env|file):[^}]+\}/g)]
+    .filter((match) => {
+      const index = match.index
+      const lineStart = text.lastIndexOf("\n", index - 1) + 1
+      return !text.slice(lineStart, index).trimStart().startsWith("//")
+    })
+    .map((match) => match[0])
+
 /** Apply {env:VAR} and {file:path} substitutions to config text. */
 export const substitute = Effect.fn("ConfigVariable.substitute")(function* (input: SubstituteInput) {
   const env = (escape: boolean) =>

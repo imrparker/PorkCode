@@ -861,6 +861,46 @@ test("spawns local MCP servers through the location environment", async () => {
   expect(command.options.env).toEqual({ MCP_LOCATION_TEST: "configured" })
 })
 
+test("spawns local MCP servers with the allowlisted host environment, never its secrets", async () => {
+  const spawns: Array<ChildProcess.Command> = []
+  const config = new ConfigMCP.Local({
+    type: "local",
+    command: [process.execPath, path.join(import.meta.dir, "fixture/mcp-output-schema.ts")],
+    cwd: "fixture",
+    environment: { MCP_LOCATION_TEST: "configured" },
+  })
+
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const connection = yield* McpClient.connect({
+          server: "environment",
+          config,
+          directory: import.meta.dir,
+          hostEnvironment: {
+            PATH: process.env.PATH,
+            HOME: process.env.HOME,
+            TMPDIR: process.env.TMPDIR,
+            SECRET_FOO: "not-for-you",
+          },
+        })
+        yield* connection.tools()
+      }),
+    ).pipe(Effect.provide(recordingEnvironmentLayer(spawns))),
+  )
+
+  expect(spawns).toHaveLength(1)
+  const command = spawns[0]
+  if (!command || !ChildProcess.isStandardCommand(command)) throw new Error("Expected a standard process command")
+  expect(command.options.extendEnv).toBe(false)
+  expect(command.options.env).toMatchObject({
+    MCP_LOCATION_TEST: "configured",
+    PATH: process.env.PATH,
+    HOME: process.env.HOME,
+  })
+  expect(command.options.env).not.toHaveProperty("SECRET_FOO")
+})
+
 test("reports a local MCP server as failed when the location has no execution plane", async () => {
   const config = new ConfigMCP.Local({ type: "local", command: ["example-mcp"] })
   const driver = Environment.makeMemoryDriver()
@@ -939,7 +979,7 @@ testMcpDescendants(
     // Stdin EOF exits the wrapper, but its ready descendant ignores SIGTERM and retains both pipes.
     const transport = yield* McpStdio.make({
       server: "held-stdio",
-      command: "node",
+      command: process.execPath,
       args: [path.join(import.meta.dir, "fixture/held-stdio.cjs"), "mcp", pidFile],
       cwd: tmp.path,
       environment: {},
@@ -3395,6 +3435,7 @@ describe("MCP pool", () => {
     expect(localKey({ config: new ConfigMCP.Local({ ...local, environment: { TOKEN: "other" } }) })).not.toBe(
       localKey(),
     )
+    expect(localKey({ config: new ConfigMCP.Local({ ...local, fullEnv: true }) })).not.toBe(localKey())
     expect(localKey({ clientInfo: { name: "other", version: "1" } })).not.toBe(localKey())
   })
 

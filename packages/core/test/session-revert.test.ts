@@ -2,7 +2,7 @@ import { $ } from "bun"
 import { describe, expect } from "bun:test"
 import fs from "fs/promises"
 import path from "path"
-import { Effect } from "effect"
+import { Deferred, Effect, Fiber } from "effect"
 import { Agent } from "@opencode/core/agent"
 import { Bus } from "@opencode/core/bus"
 import { Database } from "@opencode/core/database/database"
@@ -10,6 +10,8 @@ import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
 import { LocationServiceMap } from "@opencode/core/location-service-map"
 import { Model } from "@opencode/core/model"
 import { Plugin } from "@opencode/core/plugin"
+import { Project } from "@opencode/core/project"
+import { ProjectTable } from "@opencode/core/project/sql"
 import { Provider } from "@opencode/core/provider"
 import { AbsolutePath } from "@opencode/core/schema"
 import { Session } from "@opencode/core/session"
@@ -18,6 +20,7 @@ import { SessionExecution } from "@opencode/core/session/execution"
 import { SessionInbox } from "@opencode/core/session/inbox"
 import { SessionMessage } from "@opencode/core/session/message"
 import { SessionProjector } from "@opencode/core/session/projector"
+import { SessionMessageTable, SessionTable } from "@opencode/core/session/sql"
 import { Snapshot } from "@opencode/core/snapshot"
 import { Money } from "@opencode/schema/money"
 import { LayerNode } from "@opencode/util/effect/layer-node"
@@ -117,5 +120,69 @@ describe("Session.revert files", () => {
       }),
     // Real Location/plugin startup and Git snapshots can exceed five seconds under CI load.
     { timeout: 15_000 },
+  )
+})
+
+describe("Session.revert commit", () => {
+  it.effect("queues behind the inbox lock a promotion holds before deleting rows past the boundary", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const bus = yield* Bus.Service
+      const session = yield* Session.Service
+      const sessionID = Session.ID.make("ses_revert_commit_lock")
+      const boundary = SessionMessage.ID.make("msg_revert_boundary")
+      yield* database.db
+        .insert(ProjectTable)
+        .values({ id: Project.ID.global, worktree: AbsolutePath.make("/project"), sandboxes: [] })
+        .run()
+        .pipe(Effect.orDie)
+      yield* database.db
+        .insert(SessionTable)
+        .values({
+          id: sessionID,
+          project_id: Project.ID.global,
+          slug: sessionID,
+          directory: "/project",
+          title: sessionID,
+          version: "test",
+        })
+        .run()
+        .pipe(Effect.orDie)
+      yield* database.db
+        .insert(SessionMessageTable)
+        .values({
+          id: boundary,
+          session_id: sessionID,
+          type: "user",
+          seq: 0,
+          time_created: 0,
+          data: { text: "Boundary", time: { created: 0 } },
+        })
+        .run()
+        .pipe(Effect.orDie)
+      yield* bus.publish(SessionEvent.RevertEvent.Staged, { sessionID, revert: { messageID: boundary } })
+      yield* session.synthetic({ sessionID, text: "After boundary", resume: false })
+
+      const entered = yield* Deferred.make<void>()
+      const gate = yield* Deferred.make<void>()
+      yield* Effect.forkScoped(
+        SessionInbox.serialized(sessionID, Effect.gen(function* () {
+          yield* Deferred.succeed(entered, undefined)
+          yield* Deferred.await(gate)
+        })),
+      )
+      yield* Deferred.await(entered)
+      const committing = yield* Effect.forkScoped(session.revert.commit(sessionID))
+      yield* Effect.yieldNow
+
+      // The commit waits for the lock: the pending row and the staged revert survive.
+      expect(yield* session.inbox(sessionID)).toHaveLength(1)
+      expect((yield* session.get(sessionID)).revert).toBeDefined()
+
+      yield* Deferred.succeed(gate, undefined)
+      yield* Fiber.join(committing)
+      expect(yield* session.inbox(sessionID)).toEqual([])
+      expect((yield* session.get(sessionID)).revert).toBeUndefined()
+    }),
   )
 })

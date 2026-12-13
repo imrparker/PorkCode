@@ -72,6 +72,8 @@ export const key = (input: {
     config.command,
     input.cwd ?? null,
     fingerprint(config.environment),
+    // `fullEnv` changes what the spawn passes the server, so it must not share with a default-env one.
+    config.fullEnv === true,
     ...common,
   ])
 }
@@ -150,6 +152,8 @@ export const layer = Layer.effect(
             complete: () => Effect.void,
           },
           environment: host,
+          // Pooled local servers only ever run on this host's plane, so the spawn may filter its env.
+          hostEnvironment: process.env,
           fetch,
           scope,
           lock: (effect) => slot.lock.withPermit(effect),

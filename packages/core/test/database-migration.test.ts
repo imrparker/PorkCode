@@ -679,16 +679,56 @@ describe("DatabaseMigration", () => {
         )
         yield* db.run(sql`
           INSERT INTO __drizzle_migrations (hash, created_at, name, applied_at)
-          VALUES ('hash', 1, 'legacy', ${new Date().toISOString()})
+          VALUES ('hash', 1, '20260410174513_workspace-name', ${new Date().toISOString()})
         `)
 
-        yield* DatabaseMigration.applyOnly(db, [])
-        expect(yield* db.all(sql`SELECT id FROM migration`)).toEqual([{ id: "legacy" }])
+        yield* DatabaseMigration.applyOnly(db, [workspaceNameMigration])
+        expect(yield* db.all(sql`SELECT id FROM migration`)).toEqual([{ id: "20260410174513_workspace-name" }])
 
         yield* db.run(sql`INSERT INTO migration (id, time_completed) VALUES ('existing', 1)`)
         yield* db.run(sql`UPDATE __drizzle_migrations SET name = 'ignored'`)
-        yield* DatabaseMigration.applyOnly(db, [])
-        expect(yield* db.all(sql`SELECT id FROM migration ORDER BY id`)).toEqual([{ id: "existing" }, { id: "legacy" }])
+        yield* DatabaseMigration.applyOnly(db, [workspaceNameMigration])
+        expect(yield* db.all(sql`SELECT id FROM migration ORDER BY id`)).toEqual([
+          { id: "20260410174513_workspace-name" },
+          { id: "existing" },
+        ])
+      }),
+    )
+  })
+
+  test("seeds legacy journal names stored as bare timestamp prefixes", async () => {
+    await run(
+      Effect.gen(function* () {
+        const db = yield* makeDb
+        yield* db.run(
+          sql`CREATE TABLE __drizzle_migrations (id INTEGER PRIMARY KEY, hash text NOT NULL, created_at numeric, name text, applied_at TEXT)`,
+        )
+        yield* db.run(sql`INSERT INTO __drizzle_migrations (hash, created_at, name) VALUES ('hash', 1, '20260410174513')`)
+
+        yield* DatabaseMigration.applyOnly(db, [workspaceNameMigration])
+
+        expect(yield* db.all(sql`SELECT id FROM migration`)).toEqual([{ id: "20260410174513_workspace-name" }])
+      }),
+    )
+  })
+
+  test("skips unmatched legacy journal names instead of copying them verbatim", async () => {
+    await run(
+      Effect.gen(function* () {
+        const db = yield* makeDb
+        yield* db.run(
+          sql`CREATE TABLE __drizzle_migrations (id INTEGER PRIMARY KEY, hash text NOT NULL, created_at numeric, name text, applied_at TEXT)`,
+        )
+        yield* db.run(sql`
+          INSERT INTO __drizzle_migrations (hash, created_at, name)
+          VALUES ('hash', 1, '20260410174513_workspace-name'), ('removed', 2, 'some-migration-a-fork-dropped')
+        `)
+
+        yield* DatabaseMigration.applyOnly(db, [workspaceNameMigration])
+
+        expect(yield* db.all(sql`SELECT id FROM migration ORDER BY id`)).toEqual([
+          { id: "20260410174513_workspace-name" },
+        ])
       }),
     )
   })

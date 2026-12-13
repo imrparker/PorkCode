@@ -356,6 +356,11 @@ gh run view RUN_ID --repo imrparker/PorkCode --log-failed
 
 ## Releases
 
+> **Pending decision (version drift):** consumers (`packages/cli`, `packages/core`, `packages/server`) pin the
+> npm-published `@opencode/pty@0.4.0`, while the in-tree package here is `0.5.0`. Either publish `0.5.0` to npm
+> and bump the consumers, or pin the in-tree version to `0.4.0`. Until one happens, the shipped binary and the
+> in-tree source can silently diverge.
+
 Releases are built by
 [`.github/workflows/release-process-daemon.yml`](../../.github/workflows/release-process-daemon.yml)
 in imrparker/PorkCode. To release version `X.Y.Z`:

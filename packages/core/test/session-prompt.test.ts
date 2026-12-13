@@ -335,13 +335,17 @@ describe("Session.prompt", () => {
     }),
   )
 
-  it.effect("delegates interruption without requiring a recorded Session", () =>
+  it.effect("rejects interrupting a Session that was never recorded", () =>
     Effect.gen(function* () {
       const session = yield* Session.Service
       interruptCalls.length = 0
+      const missing = Session.ID.make("ses_missing")
 
-      yield* session.interrupt(Session.ID.make("ses_missing"))
-      expect(interruptCalls).toEqual([Session.ID.make("ses_missing")])
+      expect(yield* session.interrupt(missing).pipe(Effect.flip)).toMatchObject({
+        _tag: "Session.NotFoundError",
+        sessionID: missing,
+      })
+      expect(interruptCalls).toEqual([])
     }),
   )
 
@@ -1580,13 +1584,17 @@ describe("Session.inbox", () => {
       expect(wakeCalls).toEqual([])
       expect(yield* eventCount(Bus.versionedType(SessionEvent.InboxDeliveryChanged.type, 1))).toBe(2)
 
-      expect(yield* session.steerInbox({ sessionID, inboxID: alreadySteered.id }).pipe(Effect.flip)).toMatchObject({
-        _tag: "Session.InboxConflictError",
-        sessionID,
-        inboxID: alreadySteered.id,
-      })
+      // Redundant delivery mutations are retry no-ops: success, unchanged rows, no new events.
+      wakeCalls.length = 0
+      yield* session.steerInbox({ sessionID, inboxID: alreadySteered.id })
+      yield* session.queueInbox({ sessionID, inboxID: queued.id })
+      expect(yield* session.inbox(sessionID)).toMatchObject([
+        { id: queued.id, delivery: "queue" },
+        { id: alreadySteered.id, delivery: "steer" },
+      ])
+      expect(wakeCalls).toEqual([sessionID])
+      expect(yield* eventCount(Bus.versionedType(SessionEvent.InboxDeliveryChanged.type, 1))).toBe(2)
       yield* session.cancelInbox({ sessionID, inboxID: alreadySteered.id })
-      expect(wakeCalls).toEqual([])
       expect(yield* eventCount(Bus.versionedType(SessionEvent.InboxDeliveryChanged.type, 1))).toBe(2)
       expect(yield* eventCount(Bus.versionedType(SessionEvent.InboxCancelled.type, 1))).toBe(1)
     }),

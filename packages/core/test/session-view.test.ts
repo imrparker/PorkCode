@@ -155,6 +155,31 @@ describe("Session.view", () => {
     }),
   )
 
+  it.effect("clamps an out-of-range viewed watermark to the session idle", () =>
+    Effect.gen(function* () {
+      const session = yield* Session.Service
+      const bus = yield* Bus.Service
+      const created = yield* session.create({ location })
+      yield* bus.publish(SessionEvent.Execution.Succeeded, { sessionID: created.id })
+      const idle = (yield* session.get(created.id)).time.idle
+      if (!idle) return yield* Effect.die(new Error("Expected idle time"))
+
+      yield* bus.publish(SessionEvent.Viewed, { sessionID: created.id, idle: Date.UTC(2999, 0, 1) })
+      expect((yield* session.get(created.id)).time.viewed).toEqual(idle)
+
+      yield* bus.publish(SessionEvent.Execution.Failed, {
+        sessionID: created.id,
+        error: { type: "unknown", message: "failed" },
+      })
+      const unread = yield* session.get(created.id)
+      if (!unread.time.idle || !unread.time.viewed) return yield* Effect.die(new Error("Expected attention times"))
+      expect(DateTime.toEpochMillis(unread.time.idle)).toBeGreaterThan(DateTime.toEpochMillis(unread.time.viewed))
+
+      yield* bus.publish(SessionEvent.Viewed, { sessionID: created.id, idle: -1 })
+      expect((yield* session.get(created.id)).time.viewed).toEqual(unread.time.viewed)
+    }),
+  )
+
   it.effect("replays viewed state into a fresh database", () =>
     Effect.gen(function* () {
       const session = yield* Session.Service

@@ -263,6 +263,17 @@ export const layer = Layer.effect(
 
     const scope = yield* Scope.Scope
     const precomputed = new Map<SessionContext.Loaded["session"]["id"], Precomputed>()
+    // Deletion releases the held summary and stops its background write: a reused ID must not swap in a dead Session's summary.
+    yield* bus.subscribe(SessionEvent.Deleted).pipe(
+      Stream.runForEach((event) =>
+        Effect.gen(function* () {
+          const held = precomputed.get(event.data.sessionID)
+          precomputed.delete(event.data.sessionID)
+          if (held) yield* Fiber.interrupt(held.fiber)
+        }),
+      ),
+      Effect.forkScoped({ startImmediately: true }),
+    )
 
     const state = State.create<Settings, Editor>({
       name: "session-compaction",

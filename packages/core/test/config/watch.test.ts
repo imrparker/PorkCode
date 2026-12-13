@@ -37,6 +37,15 @@ describe("ConfigWatch.plan", () => {
     ])
   })
 
+  test("does not watch the parent of an absent system directory", () => {
+    const system = AbsolutePath.make("/Library/Application Support/porkcode")
+    const parent = path.dirname(system)
+    const plan = ConfigWatch.plan({ ...sources, system: { path: system, present: false } })
+    expect(Array.from(plan.values()).some((target) => target.path === parent)).toBe(false)
+    const present = ConfigWatch.plan({ ...sources, system: { path: system, present: true } })
+    expect(Array.from(present.values())).toContainEqual({ path: system, type: "directory", ignore: FSUtil.ignoreGlobs })
+  })
+
   test("adds exact watches for explicit files only when not already covered", () => {
     expect(ConfigWatch.plan({ ...sources, explicit: sources.direct[0] })).toEqual(ConfigWatch.plan(sources))
     const present = { ...sources, project: [{ path: root, present: true }] }

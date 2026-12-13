@@ -1,12 +1,31 @@
 import { describe, expect, test } from "bun:test"
-import path from "path"
 import { parse } from "../src/highlights"
 
+// The fork's CHANGELOG.md carries no upstream release notes, so the parser's real-world
+// shape is pinned with an inline fixture modeled on the v2.0.27 Highlights section:
+// wrapped bullets, trailing PR links, and a following non-highlights section.
+const REALISTIC_NOTES = [
+  "### Highlights",
+  "",
+  "- **Built-In Worktree Tools:** Ask OpenCode to use `worktree_create`, `worktree_list`, and `worktree_remove`",
+  "  in Code Mode. You can create isolated worktrees, move sessions into them, and remove them with normal",
+  "  edit approval. ([#8123](https://github.com/anomalyco/opencode/pull/8123))",
+  "- **Safer Remote Pairing:** Remote pairing now uses a single-use code that expires, so a leaked link",
+  "  cannot resurrect a session. ([#8124](https://github.com/anomalyco/opencode/pull/8124))",
+  "- **Installable Web App:** Use Chrome or Edge’s Install button to install the OpenCode web app,",
+  "  including when it runs behind an authenticating proxy. ([#8125](https://github.com/anomalyco/opencode/pull/8125))",
+  "- **Clear Session Failures:** Provider errors now name the failing model and the retry budget spent.",
+  "- **Automatic Project Cleanup:** Stopped projects are archived after a grace period instead of",
+  "  lingering forever. ([#8126](https://github.com/anomalyco/opencode/pull/8126))",
+  "",
+  "### Core",
+  "",
+  "- **Not a Highlight**: Ignored.",
+].join("\n")
+
 describe("highlights", () => {
-  test("parses the v2.0.27 release notes", async () => {
-    const changelog = await Bun.file(path.resolve(import.meta.dir, "../../../CHANGELOG.md")).text()
-    const notes = changelog.split(/^## v2\.0\.27 .*$/m)[1].split(/^## /m)[0]
-    const result = parse(notes)
+  test("parses a realistic highlights section", () => {
+    const result = parse(REALISTIC_NOTES)
 
     expect(result.problems).toEqual([])
     expect(result.items.map((item) => item.title)).toEqual([
@@ -17,12 +36,12 @@ describe("highlights", () => {
       "Automatic Project Cleanup",
     ])
     expect(result.items[0].body).toBe(
-      "Ask OpenCode to use `worktree_create`, `worktree_list`, and `worktree_remove` in Code Mode. You can create " +
-        "isolated worktrees, move sessions into them, and remove them with normal edit approval.",
+      "Ask OpenCode to use `worktree_create`, `worktree_list`, and `worktree_remove` in Code Mode. " +
+        "You can create isolated worktrees, move sessions into them, and remove them with normal edit approval.",
     )
     expect(result.items[2].body).toBe(
-      "Use Chrome or Edge’s Install button to install the OpenCode web app, including when it runs behind an " +
-        "authenticating proxy.",
+      "Use Chrome or Edge’s Install button to install the OpenCode web app, including when it runs " +
+        "behind an authenticating proxy.",
     )
     expect(result.items.some((item) => item.body.includes("github.com") || item.body.includes("(["))).toBe(false)
   })

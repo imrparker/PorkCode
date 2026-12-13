@@ -35,8 +35,8 @@ test("exposes every standard HTTP API group", () => {
     "config",
     "generate",
     "voice",
+    "pricing",
     "migration",
-    "usage",
   ])
   expect(Object.keys(client.debug)).toEqual(["heapDump", "location"])
   expect(Object.keys(client.debug.location)).toEqual(["list", "evict"])
@@ -58,6 +58,7 @@ test("exposes every standard HTTP API group", () => {
     "voice",
     "integration",
     "mcp",
+    "pricing",
     "file",
     "persistentPty",
     "media",
@@ -65,7 +66,6 @@ test("exposes every standard HTTP API group", () => {
     "artifacts",
     "job",
     "migration",
-    "usage",
     "config",
   ])
   expect(Object.keys(client.experimental.job)).toEqual(["list"])
@@ -79,7 +79,7 @@ test("exposes every standard HTTP API group", () => {
     "log",
   ])
   expect(Object.keys(client.experimental.voice)).toEqual(["models", "session"])
-  expect(Object.keys(client.experimental.usage)).toEqual(["limits"])
+  expect(Object.keys(client.experimental.pricing)).toEqual(["whatIf"])
   expect(Object.keys(client.experimental.mcp)).toEqual(["add", "remove", "connect", "disconnect", "client"])
   expect(Object.keys(client.experimental.integration.wellknown)).toEqual(["add"])
   expect(Object.keys(client.experimental.file)).toEqual(["write", "watch", "unwatch"])
@@ -156,6 +156,7 @@ test("nests a method under client.experimental exactly when its route is experim
     "mcp.disconnect",
     "mcp.remove",
     "migration.v1.status",
+    "pricing.whatIf",
     "session.export",
     "session.import",
     "session.instructions.entry.list",
@@ -165,7 +166,6 @@ test("nests a method under client.experimental exactly when its route is experim
     "session.skill",
     "session.stats",
     "session.wait",
-    "usage.limits",
     "voice.models",
     "voice.session",
   ])

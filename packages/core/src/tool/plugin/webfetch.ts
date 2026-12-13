@@ -7,11 +7,10 @@ import { FetchHttpClient, HttpClient, HttpClientError, HttpClientRequest, HttpCl
 import { Parser } from "htmlparser2"
 import { Mime } from "../../mime.js"
 import { Permission } from "../../permission.js"
-import { convertHTMLToMarkdown, MAX_MARKDOWN_BYTES } from "../html-markdown.js"
-import { collectBoundedResponseBody } from "../http-body.js"
+import { convertHTMLToMarkdown } from "../html-markdown.js"
+import { collectBoundedResponseBody, MAX_RESPONSE_BYTES, responseTooLarge } from "../http-body.js"
 
 export const name = "webfetch"
-export const MAX_RESPONSE_BYTES = MAX_MARKDOWN_BYTES
 export const DEFAULT_TIMEOUT_SECONDS = 30
 export const MAX_TIMEOUT_SECONDS = 120
 
@@ -109,11 +108,7 @@ const execute = (
   )
 
 const collectBody = (response: HttpClientResponse.HttpClientResponse) =>
-  collectBoundedResponseBody(
-    response,
-    MAX_RESPONSE_BYTES,
-    () => new Error(`Response too large (exceeds ${MAX_RESPONSE_BYTES} byte limit)`),
-  )
+  collectBoundedResponseBody(response, MAX_RESPONSE_BYTES, responseTooLarge)
 
 const mimeFrom = (contentType: string) => contentType.split(";", 1)[0]?.trim().toLowerCase() ?? ""
 const isImageAttachment = (mime: string) =>
@@ -219,4 +214,4 @@ export function extractTextFromHTML(html: string) {
   return text.trim()
 }
 
-export { convertHTMLToMarkdown }
+export { convertHTMLToMarkdown, MAX_RESPONSE_BYTES }

@@ -1323,46 +1323,56 @@ function App() {
     bindings: ["app.exit"],
   }))
 
-  event.on("tui.command.execute", (evt, { directory }) => {
-    if (directory !== (location.current?.directory ?? data.location.default().directory)) return
-    keymap.dispatch(evt.data.command)
-  })
+  onCleanup(
+    event.on("tui.command.execute", (evt, { directory }) => {
+      if (directory !== (location.current?.directory ?? data.location.default().directory)) return
+      keymap.dispatch(evt.data.command)
+    }),
+  )
 
-  event.on("tui.toast.show", (evt, { directory }) => {
-    if (directory !== (location.current?.directory ?? data.location.default().directory)) return
-    toast.show({
-      title: evt.data.title,
-      message: evt.data.message,
-      variant: evt.data.variant,
-      duration: evt.data.duration,
-    })
-  })
-
-  event.on("tui.session.select", (evt, { directory }) => {
-    if (directory !== (location.current?.directory ?? data.location.default().directory)) return
-    route.navigate({
-      type: "session",
-      sessionID: evt.data.sessionID,
-    })
-  })
-
-  event.on("session.moved", (evt) => {
-    setOpenSessions((sessions) =>
-      sessions.map((session) => (session.id !== evt.data.sessionID ? session : moveOpenSession(session, evt))),
-    )
-  })
-
-  event.on("session.deleted", (evt) => {
-    setOpenSessions((sessions) => sessions.filter((session) => session.id !== evt.data.sessionID))
-    if (route.data.type === "session" && route.data.sessionID === evt.data.sessionID) {
-      const title = active?.id === evt.data.sessionID ? active.title : undefined
-      route.navigate({ type: "home" })
+  onCleanup(
+    event.on("tui.toast.show", (evt, { directory }) => {
+      if (directory !== (location.current?.directory ?? data.location.default().directory)) return
       toast.show({
-        variant: "info",
-        message: title ? `Session "${title}" was deleted` : "The current session was deleted",
+        title: evt.data.title,
+        message: evt.data.message,
+        variant: evt.data.variant,
+        duration: evt.data.duration,
       })
-    }
-  })
+    }),
+  )
+
+  onCleanup(
+    event.on("tui.session.select", (evt, { directory }) => {
+      if (directory !== (location.current?.directory ?? data.location.default().directory)) return
+      route.navigate({
+        type: "session",
+        sessionID: evt.data.sessionID,
+      })
+    }),
+  )
+
+  onCleanup(
+    event.on("session.moved", (evt) => {
+      setOpenSessions((sessions) =>
+        sessions.map((session) => (session.id !== evt.data.sessionID ? session : moveOpenSession(session, evt))),
+      )
+    }),
+  )
+
+  onCleanup(
+    event.on("session.deleted", (evt) => {
+      setOpenSessions((sessions) => sessions.filter((session) => session.id !== evt.data.sessionID))
+      if (route.data.type === "session" && route.data.sessionID === evt.data.sessionID) {
+        const title = active?.id === evt.data.sessionID ? active.title : undefined
+        route.navigate({ type: "home" })
+        toast.show({
+          variant: "info",
+          message: title ? `Session "${title}" was deleted` : "The current session was deleted",
+        })
+      }
+    }),
+  )
 
   // Suppress the full-screen overlay for transient startup and event-stream retry states.
   // Initial connection gets a longer grace period; retries surface more quickly.

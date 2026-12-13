@@ -1,3 +1,5 @@
+import path from "path"
+
 export function getFilename(path: string | undefined) {
   if (!path) return ""
   const trimmed = path.replace(/[/\\]+$/, "")
@@ -69,6 +71,25 @@ export function containsDirectory(parent: string, child: string) {
 
 export function sameDirectory(a: string, b: string) {
   return containsDirectory(a, b) && containsDirectory(b, a)
+}
+
+// System trees and TCC-protected home folders: watching them prompts the daemon and loads FSEvents for the whole tree.
+const watchRestrictedDirectories = ["/", "/System", "/Library", "/private", "/Users"].map(comparablePath)
+const protectedHomeDirectories = ["Documents", "Desktop", "Downloads", "Library"]
+
+/**
+ * Whether `directory` is a watch target to skip: a root, system tree, home's parent,
+ * or a TCC-protected home subdir. `home` itself stays unrestricted.
+ */
+export function isWatchRestricted(directory: string, home: string) {
+  const target = comparablePath(directory)
+  if (watchRestrictedDirectories.includes(target)) return true
+  if (!home) return false
+  const homePath = comparablePath(home)
+  if (target === homePath) return false
+  // The parent of home (/Users, /home, C:\Users) holds no user config.
+  if (target === comparablePath(getDirectory(homePath))) return true
+  return protectedHomeDirectories.some((name) => comparablePath(path.join(home, name)) === target)
 }
 
 export function encodeFilePath(filepath: string): string {

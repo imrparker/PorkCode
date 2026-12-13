@@ -273,6 +273,14 @@ const runtimes = {
   vm: new WeakMap<Inventory, CodeMode.Runtime<Run | CodeModeExecution.Service | Permission.Service>>(),
 }
 
+// The model-driven runtime: generous, but bounded — an unbounded program loops until interrupted
+// and serializes unbounded output into the durable message.
+const AGENT_LIMITS: CodeMode.ExecutionLimits = {
+  timeoutMs: 300_000,
+  maxToolCalls: 200,
+  maxOutputBytes: 1024 * 1024,
+}
+
 function runtime(inventory: Inventory, engine: "legacy" | "vm" = "legacy") {
   const cached = runtimes[engine].get(inventory)
   if (cached) return cached
@@ -281,6 +289,7 @@ function runtime(inventory: Inventory, engine: "legacy" | "vm" = "legacy") {
     tools,
     extensions: [CodeModeFetch.extension],
     hooks: runHooks,
+    limits: AGENT_LIMITS,
     engine,
   })
   runtimes[engine].set(inventory, created)

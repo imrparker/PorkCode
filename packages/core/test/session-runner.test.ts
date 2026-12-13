@@ -81,6 +81,7 @@ import { Cause, Context, DateTime, Deferred, Effect, Exit, Fiber, Layer, Queue, 
 import { TestClock } from "effect/testing"
 import { and, asc, desc, eq, sql } from "drizzle-orm"
 import { testEffect } from "./lib/effect"
+import { drain } from "./lib/clock"
 import { promptLocationNode } from "./fixture/prompt-location"
 import { LocationServiceMap } from "@opencode/core/location-service-map"
 import { Expected } from "./lib/session-message"
@@ -1157,6 +1158,31 @@ describe("SessionRunnerLLM", () => {
     yield* s.resume
     const renamed = yield* watchRename(sessionID)
     yield* s.admit("Third prompt")
+    yield* s.resume
+    yield* Fiber.join(renamed)
+
+    expect((yield* s.session.get(sessionID)).title).toBe("Generated title")
+  })
+
+  scenario("deleting an overflowed session releases its title suppression for a reused ID", function* (s) {
+    yield* prepareTitleGeneration
+    const overflow = providerRejected({ message: "Context size has been exceeded.", classification: "context-overflow" })
+    yield* s.llm.serve(() => Stream.fail(overflow))
+    yield* s.admit("First prompt")
+    expect((yield* s.resume.pipe(Effect.exit))._tag).toBe("Failure")
+
+    yield* s.session.remove(sessionID)
+    yield* drain
+
+    yield* insertSession(sessionID)
+    yield* prepareTitleGeneration
+    yield* s.llm.serve((request) =>
+      request.system.some((part) => part.text.includes("Generate a title."))
+        ? TestLLM.text("Generated title", "text-title")
+        : TestLLM.text("Recovered", "recovered"),
+    )
+    yield* s.admit("Second prompt")
+    const renamed = yield* watchRename(sessionID)
     yield* s.resume
     yield* Fiber.join(renamed)
 
