@@ -3,7 +3,7 @@ import type { Entry } from "@opencode/schema/config"
 import type { ConfigProvider } from "@opencode/schema/config/provider"
 import { Integration } from "@opencode/schema/integration"
 import type { Compatibility } from "@opencode/schema/model-compatibility"
-import { Duration, Effect, Option, type Schema, Semaphore, Stream } from "effect"
+import { Deferred, Duration, Effect, Option, type Schema, Semaphore, Stream } from "effect"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import photonWasm from "#photon-wasm"
 import { Config } from "../../config.js"
@@ -44,6 +44,8 @@ export function createLocalProviderPlugin<Discovered>(input: {
   readonly package?: string
   // Backends that reject every request without a key (e.g. PorkAgent) skip the doomed probe until one is stored.
   readonly requiresKey?: boolean
+  // Readiness-hold budget for the first discovery probe; entry points wait at most this long for a warm catalog.
+  readonly holdBudget?: Duration.Input
   readonly discover: (client: LocalDiscoveryClient) => Effect.Effect<readonly Discovered[], unknown>
   readonly model: (item: NoInfer<Discovered>) => LocalModel
 }) {
@@ -54,7 +56,7 @@ export function createLocalProviderPlugin<Discovered>(input: {
   return function make(origin?: string, interval: Duration.Input = "30 seconds") {
     return define({
       id: input.id,
-      effect: Effect.fn(function* (ctx) {
+      effect: Effect.fn(function* (ctx: PluginInternal.InternalContext) {
         const http = HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
         const config = yield* Config.Service
         const credentials = yield* Credential.Service
@@ -83,6 +85,22 @@ export function createLocalProviderPlugin<Discovered>(input: {
             suffix,
             yield* storedApiKey(),
           ),
+        }
+        const settled = yield* Deferred.make<void>()
+        const readiness = ctx.readiness
+        const probeable =
+          source.current.endpoint !== undefined && (!input.requiresKey || source.current.apiKey !== undefined)
+        if (probeable && readiness !== undefined) {
+          yield* Effect.uninterruptible(
+            Effect.gen(function* () {
+              const release = yield* readiness.hold()
+              yield* Effect.forkScoped(
+                Effect.race(Deferred.await(settled), Effect.sleep(input.holdBudget ?? "5 seconds")).pipe(
+                  Effect.ensuring(release),
+                ),
+              )
+            }),
+          )
         }
         const loaded = { models: [] as readonly Discovered[], hash: "[]" }
         // Repeated identical failures log once until a success resets them, so a backend that is simply
@@ -196,9 +214,14 @@ export function createLocalProviderPlugin<Discovered>(input: {
         // Keep the last successful inventory through transient outages instead of flickering model availability.
         const discoveryLoop = Effect.fnUntraced(function* () {
           let failures = 0
+          let settledDone = false
           const millis = Duration.toMillis(interval)
           while (true) {
             const result = yield* Effect.result(refresh())
+            if (!settledDone) {
+              settledDone = true
+              yield* Deferred.succeed(settled, undefined)
+            }
             if (result._tag === "Failure") {
               failures += 1
               yield* Effect.sleep(Math.min(millis, 1000 * 2 ** (failures - 1)))

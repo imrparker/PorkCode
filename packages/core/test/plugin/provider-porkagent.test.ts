@@ -4,11 +4,13 @@ import { Integration } from "@opencode/core/integration"
 import { Model } from "@opencode/core/model"
 import { Plugin } from "@opencode/core/plugin"
 import { PluginHost } from "@opencode/core/plugin/host"
+import { createLocalProviderPlugin } from "@opencode/core/plugin/provider/local"
 import { PorkAgentPlugin, make } from "@opencode/core/plugin/provider/porkagent"
 import { ProviderPlugins } from "@opencode/core/plugin/provider"
 import { Provider } from "@opencode/core/provider"
 import { describe, expect, test } from "bun:test"
 import { Duration, Effect, Layer } from "effect"
+import { TestClock } from "effect/testing"
 import { eventually } from "../lib/eventually"
 import { testEffect } from "../lib/effect"
 import { PluginTestLayer } from "./fixture"
@@ -144,6 +146,7 @@ describe("PorkAgentPlugin", () => {
             const modelState = yield* Model.Service
             // The default interval is 1 hour, so only the credential-switch event can start discovery.
             yield* addPlugin(server.url.origin)
+            yield* Plugin.awaitActivation.pipe(Effect.timeout("500 millis"))
             created.id = (
               yield* credentials.create({
                 integrationID: Integration.ID.make("porkagent"),
@@ -208,6 +211,78 @@ describe("PorkAgentPlugin", () => {
           }),
       ),
     10_000,
+  )
+
+  it.live(
+    "holds readiness until the first discovery probe settles",
+    () =>
+      Effect.acquireUseRelease(
+        Effect.gen(function* () {
+          const credentials = yield* Credential.Service
+          let unblock: () => void = () => {}
+          const blocked = new Promise<void>((resolve) => {
+            unblock = resolve
+          })
+          const server = Bun.serve({
+            port: 0,
+            fetch: async () => {
+              await blocked
+              return Response.json({ models: [remote("gate-model", { loaded: true })] })
+            },
+          })
+          const credential = yield* credentials.create({
+            integrationID: Integration.ID.make("porkagent"),
+            value: { type: "key", key: "gate-secret" },
+          })
+          return { blocked, server, credential, unblock }
+        }),
+        ({ unblock, server }) =>
+          Effect.gen(function* () {
+            const modelState = yield* Model.Service
+            yield* addPlugin(server.url.origin)
+            const activation = yield* Effect.result(Plugin.awaitActivation.pipe(Effect.timeout("100 millis")))
+            expect(activation._tag).toBe("Failure")
+            unblock()
+            yield* Plugin.awaitActivation
+            const model = yield* eventually(
+              modelState.get(Provider.ID.make("porkagent"), Model.ID.make("gate-model")),
+              (value) => value !== undefined,
+            )
+            expect(model).toBeDefined()
+          }),
+        ({ server, credential }) =>
+          Effect.gen(function* () {
+            const credentials = yield* Credential.Service
+            yield* Effect.promise(() => server.stop(true))
+            yield* credentials.remove(credential.id)
+          }),
+      ),
+    10_000,
+  )
+
+  it.effect(
+    "readiness hold expires at the budget while discovery is still running",
+    () =>
+      Effect.gen(function* () {
+        const plugins = yield* Plugin.Service
+        const modelState = yield* Model.Service
+        const host = yield* PluginHost.make(plugins, "test")
+        const gate = createLocalProviderPlugin({
+          id: "opencode.provider.gate-test",
+          providerID: "gate-test",
+          name: "Gate Test",
+          origin: "http://gate.test",
+          holdBudget: "100 millis",
+          discover: () => Effect.never,
+          model: () => ({ id: "gate-model" }),
+        })
+        yield* gate("http://gate.test").effect(host)
+        yield* TestClock.adjust("1 second")
+        yield* Plugin.awaitActivation
+        expect(
+          yield* modelState.get(Provider.ID.make("gate-test"), Model.ID.make("gate-model")),
+        ).toBeUndefined()
+      }),
   )
 })
 
