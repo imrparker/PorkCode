@@ -651,6 +651,58 @@ describe("LocationServiceMap", () => {
             _tag: "SessionRunnerModel.ModelUnavailableError",
             providerID: "unavailable",
             modelID: "chat",
+            detail: "The provider is not reporting any models; check its connection and credentials",
+            message:
+              "Model unavailable: unavailable/chat. The provider is not reporting any models; check its connection and credentials",
+          })
+        }),
+      ),
+    ),
+  )
+
+  it.live("names a model missing from a provider that lists others", () =>
+    tmpdirScoped().pipe(
+      Effect.flatMap((dir) =>
+        Effect.gen(function* () {
+          const location = Location.Ref.make({ directory: AbsolutePath.make(dir.path) })
+          const failure = yield* Effect.gen(function* () {
+            const providers = yield* Provider.Service
+            const modelState = yield* Model.Service
+            yield* providers.transform((editor) => {
+              editor.update(Provider.ID.make("partial"), (provider) => {
+                provider.package = "@opencode/ai/providers/openai-compatible"
+                provider.settings = { baseURL: "https://partial.test/v1" }
+              })
+              editor.models.update(Provider.ID.make("partial"), Model.ID.make("loaded"), (model) => {
+                model.modelID = Model.ID.make("loaded")
+              })
+            })
+            const models = yield* SessionRunnerModel.Service
+            return yield* models.resolve(
+              Session.Info.make({
+                id: Session.ID.make("ses_partial_provider"),
+                projectID: Project.ID.global,
+                title: "test",
+                model: {
+                  id: Model.ID.make("unloaded"),
+                  providerID: Provider.ID.make("partial"),
+                },
+                cost: Money.USD.zero,
+                tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+                time: { created: DateTime.makeUnsafe(0), updated: DateTime.makeUnsafe(0) },
+                location,
+              }),
+              modelState.available,
+            )
+          }).pipe(Effect.provide(LocationServiceMap.Service.get(location)), Effect.flip)
+
+          expect(failure).toMatchObject({
+            _tag: "SessionRunnerModel.ModelUnavailableError",
+            providerID: "partial",
+            modelID: "unloaded",
+            detail: "The provider does not currently list this model; it may be unloaded or renamed on the backend",
+            message:
+              "Model unavailable: partial/unloaded. The provider does not currently list this model; it may be unloaded or renamed on the backend",
           })
         }),
       ),

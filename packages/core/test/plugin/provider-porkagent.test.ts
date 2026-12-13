@@ -173,11 +173,11 @@ describe("PorkAgentPlugin", () => {
       Effect.acquireUseRelease(
         Effect.gen(function* () {
           const credentials = yield* Credential.Service
-          const requests: string[] = []
+          const requests: Array<{ path: string; at: number }> = []
           const server = Bun.serve({
             port: 0,
             fetch: (request) => {
-              requests.push(request.headers.get("authorization") ?? "")
+              requests.push({ path: new URL(request.url).pathname, at: Date.now() })
               if (requests.length === 1) return new Response("backend restarting", { status: 503 })
               return Response.json({ models: [remote("retry-model", { loaded: true })] })
             },
@@ -197,6 +197,8 @@ describe("PorkAgentPlugin", () => {
               (model) => model !== undefined,
             )
             expect(requests.length).toBeGreaterThanOrEqual(2)
+            for (const request of requests) expect(request.path).toBe("/api/v1/models")
+            expect(requests[1].at - requests[0].at).toBeLessThan(8_000)
           }),
         ({ server, credential }) =>
           Effect.gen(function* () {
