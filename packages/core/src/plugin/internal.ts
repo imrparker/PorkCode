@@ -1,9 +1,9 @@
 export * as PluginInternal from "./internal.js"
 
 import { LLMClient } from "@opencode/ai/effect"
-import type { Plugin } from "@opencode/plugin/effect/plugin"
+import type { Context as PluginContext, Plugin } from "@opencode/plugin/effect/plugin"
 import { LayerNode } from "@opencode/util/effect/layer-node"
-import type { Generation } from "./service.js"
+import type { Generation, Readiness } from "./service.js"
 import { httpClient, httpFetch } from "@opencode/util/effect/app-node-platform"
 import { AppProcess } from "@opencode/util/process"
 import { Context, Effect, Scope } from "effect"
@@ -239,7 +239,11 @@ export const requirements = LayerNode.group([
   WorktreeStrategies.node,
 ])
 
-export type InternalPlugin = Plugin<Requirements | Scope.Scope>
+export type InternalContext = PluginContext & { readonly readiness?: Readiness }
+
+export type InternalPlugin = Omit<Plugin<Requirements | Scope.Scope>, "effect"> & {
+  readonly effect: (context: InternalContext) => Effect.Effect<void, never, Requirements | Scope.Scope>
+}
 
 const pre = [
   ToolInputRepairPlugin.Plugin,
