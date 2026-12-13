@@ -3,7 +3,7 @@ import type { Entry } from "@opencode/schema/config"
 import type { ConfigProvider } from "@opencode/schema/config/provider"
 import { Integration } from "@opencode/schema/integration"
 import type { Compatibility } from "@opencode/schema/model-compatibility"
-import { Duration, Effect, Option, Schedule, type Schema, Semaphore, Stream } from "effect"
+import { Duration, Effect, Option, type Schema, Semaphore, Stream } from "effect"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import photonWasm from "#photon-wasm"
 import { Config } from "../../config.js"
@@ -160,7 +160,9 @@ export function createLocalProviderPlugin<Discovered>(input: {
                 apiKey: current.apiKey,
                 models: cached && cached.apiKey === current.apiKey ? cached.models : undefined,
               })
-              const models = yield* input.discover(createClient(http, current.root, current.apiKey, current.endpoint))
+              const models = yield* input
+                .discover(createClient(http, current.root, current.apiKey, current.endpoint))
+                .pipe(Effect.tapError(() => Effect.sync(() => discovery.delete(current.root))))
               discovery.set(current.root, { checked: Date.now(), apiKey: current.apiKey, models })
               return { source: current, models }
             }),
@@ -192,7 +194,21 @@ export function createLocalProviderPlugin<Discovered>(input: {
         })
 
         // Keep the last successful inventory through transient outages instead of flickering model availability.
-        yield* refresh().pipe(Effect.ignore, Effect.repeat(Schedule.spaced(interval)), Effect.forkScoped)
+        const discoveryLoop = Effect.fnUntraced(function* () {
+          let failures = 0
+          const millis = Duration.toMillis(interval)
+          while (true) {
+            const result = yield* Effect.result(refresh())
+            if (result._tag === "Failure") {
+              failures += 1
+              yield* Effect.sleep(Math.min(millis, 1000 * 2 ** (failures - 1)))
+            } else {
+              failures = 0
+              yield* Effect.sleep(millis)
+            }
+          }
+        })
+        yield* discoveryLoop().pipe(Effect.forkScoped)
         const reload = Effect.fn("LocalProviderPlugin.reload")(function* () {
           const next = configured(
             yield* config.entries(),

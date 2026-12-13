@@ -325,7 +325,9 @@ describe("LocationServiceMap", () => {
       () => {
         const warnings: unknown[] = []
         const logger = Logger.map(Logger.formatStructured, (entry) => {
-          if (entry.level === "WARN") warnings.push(entry.message)
+          if (entry.level !== "WARN") return
+          const message = entry.message
+          if (Array.isArray(message) && message[0] === "location still held after shutdown") warnings.push(message)
         })
         return Effect.gen(function* () {
           const dir = yield* tmpdirScoped()

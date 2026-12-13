@@ -166,6 +166,47 @@ describe("PorkAgentPlugin", () => {
       ),
     10_000,
   )
+
+  it.live(
+    "retries a failed first probe with a short backoff instead of waiting the full interval",
+    () =>
+      Effect.acquireUseRelease(
+        Effect.gen(function* () {
+          const credentials = yield* Credential.Service
+          const requests: string[] = []
+          const server = Bun.serve({
+            port: 0,
+            fetch: (request) => {
+              requests.push(request.headers.get("authorization") ?? "")
+              if (requests.length === 1) return new Response("backend restarting", { status: 503 })
+              return Response.json({ models: [remote("retry-model", { loaded: true })] })
+            },
+          })
+          const credential = yield* credentials.create({
+            integrationID: Integration.ID.make("porkagent"),
+            value: { type: "key", key: "retry-secret" },
+          })
+          return { requests, server, credential }
+        }),
+        ({ requests, server }) =>
+          Effect.gen(function* () {
+            const modelState = yield* Model.Service
+            yield* addPlugin(server.url.origin)
+            yield* eventually(
+              modelState.get(Provider.ID.make("porkagent"), Model.ID.make("retry-model")),
+              (model) => model !== undefined,
+            )
+            expect(requests.length).toBeGreaterThanOrEqual(2)
+          }),
+        ({ server, credential }) =>
+          Effect.gen(function* () {
+            const credentials = yield* Credential.Service
+            yield* Effect.promise(() => server.stop(true))
+            yield* credentials.remove(credential.id)
+          }),
+      ),
+    10_000,
+  )
 })
 
 function remote(key: string, options: { loaded: boolean; vision?: boolean; tools?: boolean }) {
