@@ -18,6 +18,9 @@ export interface Interface {
   readonly hold: () => Effect.Effect<Effect.Effect<void>>
 }
 
+/** The plugin-facing slice of the readiness latch. The host always supplies it; internal contexts keep it optional so the Generation wrapper can forward the public Context type. */
+export type Readiness = Pick<Interface, "hold">
+
 export type Failure = Plugin.Info & { readonly state: Extract<Plugin.State, { readonly status: "failed" }> }
 
 export type Generation = PluginDefinition & {

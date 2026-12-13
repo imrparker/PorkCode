@@ -38,6 +38,7 @@ import { Generate } from "../generate.js"
 import { Permission } from "../permission.js"
 import { PluginHooks } from "./hooks.js"
 import type { Interface } from "../plugin.js"
+import type { Readiness } from "./service.js"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 
 const mutable = <T>(value: T) => value as DeepMutable<T>
@@ -50,7 +51,10 @@ const isRpcType = (type: string): type is RpcEvent["type"] => type.startsWith("r
 const isRpcEvent = (event: Event.Payload): event is RpcEvent => isRpcType(event.type)
 const isPublicEvent = (event: Event.Payload): event is EventManifest.ServerEvent | RpcEvent =>
   EventManifest.isServer(event) || isRpcEvent(event)
-export const make = Effect.fn("PluginHost.make")(function* (plugin: Pick<Interface, "list">, pluginID: string) {
+export const make = Effect.fn("PluginHost.make")(function* (
+  plugin: Pick<Interface, "list" | "hold">,
+  pluginID: string,
+) {
   const app = yield* App.Service
   const agents = yield* Agent.Service
   const artifacts = yield* Artifact.Service
@@ -125,7 +129,7 @@ export const make = Effect.fn("PluginHost.make")(function* (plugin: Pick<Interfa
   )
 
   // Keep the instance graph's inferred types independent of Session handles.
-  const context: Plugin.Context = {
+  const context: Plugin.Context & { readonly readiness: Readiness } = {
     app,
     location: locationInfo(),
     options: {},
@@ -467,6 +471,9 @@ export const make = Effect.fn("PluginHost.make")(function* (plugin: Pick<Interfa
     },
     plugin: {
       list: () => response(plugin.list()),
+    },
+    readiness: {
+      hold: plugin.hold,
     },
     reference: {
       list: () => response(reference.list()),

@@ -20,14 +20,15 @@ export class ModelNotSelectedError extends Schema.TaggedError<ModelNotSelectedEr
 
 export class ModelUnavailableError extends Schema.TaggedError<ModelUnavailableError>()(
   "SessionRunnerModel.ModelUnavailableError",
-  { providerID: Provider.ID, modelID: Model.ID },
+  { providerID: Provider.ID, modelID: Model.ID, detail: Schema.String.pipe(Schema.optional) },
 ) {
   override get message() {
     if (this.providerID === "azure-cognitive-services")
       return `Model unavailable: ${this.providerID}/${this.modelID}. This provider has been deprecated; use azure/${this.modelID} instead.`
     if (this.providerID === "google-vertex-anthropic")
       return `Model unavailable: ${this.providerID}/${this.modelID}. This provider has been deprecated; use google-vertex/${this.modelID} instead.`
-    return `Model unavailable: ${this.providerID}/${this.modelID}`
+    const base = `Model unavailable: ${this.providerID}/${this.modelID}`
+    return this.detail === undefined ? base : `${base}. ${this.detail}`
   }
 }
 export type Error = ModelNotSelectedError | ModelUnavailableError | ModelResolver.Error
@@ -87,14 +88,29 @@ const layer = Layer.effect(
           if (resolved) return resolved
           return yield* new ModelNotSelectedError({ sessionID: session.id })
         }
-        const selected = (yield* available()).find(
+        const catalog = yield* available()
+        const selected = catalog.find(
           (model) => model.providerID === session.model?.providerID && model.id === session.model.id,
         )
-        if (!selected)
-          return yield* new ModelUnavailableError({
-            providerID: session.model.providerID,
-            modelID: session.model.id,
+        if (!selected) {
+          const providerID = session.model.providerID
+          const modelID = session.model.id
+          const providerModels = catalog.filter((model) => model.providerID === providerID).length
+          yield* Effect.logWarning("session model resolution miss", {
+            providerID,
+            modelID,
+            providerModels,
+            catalogSize: catalog.length,
           })
+          return yield* new ModelUnavailableError({
+            providerID,
+            modelID,
+            detail:
+              providerModels > 0
+                ? "The provider does not currently list this model; it may be unloaded or renamed on the backend"
+                : "The provider is not reporting any models; check its connection and credentials",
+          })
+        }
         return yield* resolver.resolveModel(selected, session.model.variant)
       }),
     })
