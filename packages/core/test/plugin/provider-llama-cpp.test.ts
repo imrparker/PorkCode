@@ -31,8 +31,13 @@ describe("LlamaCppPlugin", () => {
           port: 0,
           fetch: (request) => {
             if (new URL(request.url).pathname !== "/v1/models") return new Response("Not found", { status: 404 })
-            // llama.cpp answers with `models`, not OpenAI's `data`, and reports no capabilities.
-            return Response.json({ models: [{ id: "qwen3-coder" }, { id: "" }, { id: "gemma" }] })
+            // Current llama.cpp answers with both keys: an Ollama-style `models` array (entries
+            // carry `model`/`name`, no `id`) and OpenAI's `data` array (entries carry `id`).
+            return Response.json({
+              object: "list",
+              data: [{ id: "qwen3-coder" }, { id: "" }, { id: "gemma" }],
+              models: [{ name: "qwen3-coder", model: "qwen3-coder" }, { name: "gemma", model: "gemma" }],
+            })
           },
         }),
       })),
@@ -67,6 +72,33 @@ describe("LlamaCppPlugin", () => {
           // Empty IDs are dropped; only the two real models remain.
           expect(yield* modelState.get(providerID, Model.ID.make(""))).toBeUndefined()
           expect((yield* providers.snapshot()).records.get(providerID)?.models.size).toBe(2)
+        }),
+      ({ server }) => Effect.promise(() => server.stop(true)),
+    ),
+  )
+
+  it.live("falls back to the models array when the server omits the OpenAI data array", () =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => ({
+        server: Bun.serve({
+          port: 0,
+          fetch: (request) => {
+            if (new URL(request.url).pathname !== "/v1/models") return new Response("Not found", { status: 404 })
+            // Older servers answer with only the `models` array; entries identify themselves with
+            // `id`, `model`, or `name`.
+            return Response.json({ models: [{ id: "legacy-id" }, { model: "model-field" }, { name: "name-field" }] })
+          },
+        }),
+      })),
+      ({ server }) =>
+        Effect.gen(function* () {
+          const modelState = yield* Model.Service
+          const providerID = Provider.ID.make("llamacpp")
+          yield* addPlugin(server.url.origin)
+
+          yield* eventually(modelState.get(providerID, Model.ID.make("legacy-id")), (item) => item !== undefined)
+          yield* eventually(modelState.get(providerID, Model.ID.make("model-field")), (item) => item !== undefined)
+          yield* eventually(modelState.get(providerID, Model.ID.make("name-field")), (item) => item !== undefined)
         }),
       ({ server }) => Effect.promise(() => server.stop(true)),
     ),
